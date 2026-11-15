@@ -72,7 +72,7 @@ def show_peak_operations():
     streamlit.dataframe(trips_frame(table), hide_index=True)
     streamlit.caption(f"DRT 출발 = 트램 출발 − 보행 {walk:g}분 − 통행시간 {reliability:.0%} 분위수 (분 단위 내림). "
                       "승차 타임윈도우 = 차량이 정류장에 도착할 수 있는 5~95% 범위이며, 이용객은 시작 시각까지 정류장에 나와야 합니다. "
-                      f"트램 시각: 첫차 06:00 마천역 출발·피크 배차 가정 · {table['station']}역 도착 오프셋은 tram_timetable.json 구간 시간 합계입니다.")
+                      f"트램 시각: 첫차 06:00 마천역 출발·피크 배차 가정 · {table['station']} 도착 오프셋은 tram_timetable.json 구간 시간 합계입니다.")
 
     streamlit.markdown("**시간대별 예약 수요 · 차량 수/배차간격/예약률 조정**")
     try:

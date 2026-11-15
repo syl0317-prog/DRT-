@@ -67,7 +67,8 @@ def tram_departures(destination_id, day, period, service=None):
             result.append(cursor.replace(second=0, microsecond=0) if cursor.second < 30 else
                           (cursor + timedelta(minutes=1)).replace(second=0, microsecond=0))
         cursor += timedelta(minutes=service["headway"])
-    return result, service["names"].get(station, station)
+    name = service["names"].get(station, station)
+    return result, name if name.endswith("역") else name + "역"
 
 
 def congestion_factors(route_id, period):

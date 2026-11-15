@@ -147,11 +147,11 @@ def _peak_slot(route_id,origin):
         trip,window=options[key]
         end="" if window["start"]==window["end"] else "~"+window["end"].strftime("%H:%M")
         return f"{trip['tram_departure']:%H:%M} 트램 ← {window['start']:%H:%M}{end} 승차"
-    selected=st.selectbox(f"{table['station']}역 트램 연계 편",list(options),format_func=fmt,key="ua_peak_trip")
+    selected=st.selectbox(f"{table['station']} 트램 연계 편",list(options),format_func=fmt,key="ua_peak_trip")
     trip,window=options[selected]
     end="" if window["start"]==window["end"] else f"~{window['end']:%H:%M}"
     streamlit.info(f"승차 타임윈도우 {window['start']:%H:%M}{end} · {window['start']:%H:%M}까지 정류장에 나와 주세요.\n\n"
-                   f"{table['station']}역 도착 예상 {trip['arrival_start']:%H:%M}~{trip['arrival_end']:%H:%M} · "
+                   f"{table['station']} 도착 예상 {trip['arrival_start']:%H:%M}~{trip['arrival_end']:%H:%M} · "
                    f"{trip['tram_departure']:%H:%M} 트램 환승 성공 예측 {trip['success_pct']:.0f}% · 평균 트램 대기 {trip['mean_tram_wait']:.1f}분")
     streamlit.caption(f"혼잡 반영 95% 통행시간 {table['model']['q95']:.1f}분 기준 역산 · {table['model']['basis']} · 가상 트램 시간표")
     repeat=st.radio("반복 예약",["이번 1회","다음 날까지 (평일 2일)","1주일 (평일 5일)"],horizontal=True,key="ua_repeat")

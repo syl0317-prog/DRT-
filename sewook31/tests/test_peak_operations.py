@@ -21,7 +21,7 @@ def legs(route_id='R01', destination='T01'):
 class PeakOperationTests(unittest.TestCase):
     def test_virtual_tram_times_use_station_offsets(self):
         times, station = po.tram_departures('T01', MONDAY, '출근')
-        self.assertEqual(station, '위례별')
+        self.assertEqual(station, '위례별역')
         # 06:00 first train + 101→106 segment minutes (7.003) → :07, every 10 minutes.
         self.assertEqual(times[0].strftime('%H:%M'), '07:07')
         self.assertEqual(len(times), 12)
