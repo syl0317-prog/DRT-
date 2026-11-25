@@ -16,6 +16,10 @@ __pycache__/
 .env.*
 !.env.example
 
+# 위례 GTFS 표(약 57MB): scripts/clip_gtfs_wirye.py 로 다시 생성.
+# SOURCE.md, clip_report.json, study_area.geojson 은 출처·검증 기록이라 추적합니다.
+data/processed/gtfs_wirye/*.txt
+
 # Local Streamlit startup smoke log
 data/processed/streamlit_smoke.log
 
