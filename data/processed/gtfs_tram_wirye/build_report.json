@@ -1,0 +1,33 @@
+{
+  "stations": [
+    "101",
+    "102",
+    "103",
+    "104",
+    "105",
+    "106",
+    "107",
+    "108",
+    "111",
+    "112"
+  ],
+  "branch_excluded": [
+    "108",
+    "109",
+    "110"
+  ],
+  "trips_per_direction": 81,
+  "total_trips": 162,
+  "one_way_minutes": 14.0,
+  "first_departure": "06:00:00",
+  "last_departure": "23:30:00",
+  "headway_peak_min": 10,
+  "headway_off_peak_min": 15,
+  "peak_periods": [
+    "07:00-09:00",
+    "17:00-19:00"
+  ],
+  "status": "assumption",
+  "timetable_source": "data\\assumptions\\tram_timetable.json",
+  "created_at": "2026-11-25T02:32:39+00:00"
+}

@@ -19,6 +19,8 @@ __pycache__/
 # 위례 GTFS 표(약 57MB): scripts/clip_gtfs_wirye.py 로 다시 생성.
 # SOURCE.md, clip_report.json, study_area.geojson 은 출처·검증 기록이라 추적합니다.
 data/processed/gtfs_wirye/*.txt
+# 위례 GTFS + 트램 합본: scripts/build_tram_gtfs.py 로 다시 생성. 트램만 있는 gtfs_tram_wirye/ 는 작아서 추적.
+data/processed/gtfs_wirye_tram/*.txt
 
 # Local Streamlit startup smoke log
 data/processed/streamlit_smoke.log

@@ -1,0 +1,2 @@
+agency_id,agency_name,agency_url,agency_timezone
+WIRYE_TRAM,위례선 트램(가상 시간표),https://www.seoul.go.kr/,Asia/Seoul

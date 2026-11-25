@@ -1,0 +1,2 @@
+route_id,agency_id,route_short_name,route_long_name,route_type
+TRAM_WIRYE_MAIN,WIRYE_TRAM,위례선,마천역-복정역 (가상 시간표),1
