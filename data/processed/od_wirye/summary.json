@@ -1,0 +1,30 @@
+{
+  "source": "수도권 생활이동 O-D (행정동·시간대), mobility-simulation-book 저장소 커밋 7ee6f54 의 data/chp2_od_data.parquet. 원자료: 서울 열린데이터광장 수도권 생활이동. 집계 기간 미확인.",
+  "wirye_dongs": {
+    "11710647": "송파구 위례동",
+    "41450585": "하남시 위례동",
+    "41131625": "성남시수정구 위례동"
+  },
+  "rows_total": 3792918,
+  "rows_wirye": 25832,
+  "rows_by_direction": {
+    "유입": 12873,
+    "유출": 12743,
+    "내부": 216
+  },
+  "share_internal_of_outbound": 0.4198,
+  "share_outbound_by_origin_dong": {
+    "송파구 위례동": 0.3149,
+    "성남시수정구 위례동": 0.4261,
+    "하남시 위례동": 0.259
+  },
+  "peak_share_outbound": {
+    "am_07_09": 0.1983,
+    "pm_17_19": 0.1164
+  },
+  "peak_share_inbound": {
+    "am_07_09": 0.1201,
+    "pm_17_19": 0.1739
+  },
+  "note": "CNT 합계는 집계 기간 미확인이라 하루 통행량이 아님. 비중만 사용. MOVE_DIST/MOVE_TIME 단위 미확인."
+}
