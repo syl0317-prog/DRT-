@@ -7,7 +7,7 @@
 
 입력
 - data/processed/gtfs_wirye/study_area.geojson   : 대상지 (clip_gtfs_wirye.py 결과)
-- data/processed/wirye_grid_population.csv       : 250m 격자 인구 (출발점)
+- data/processed/wirye_grid_population_all.csv   : 위례 3개 행정동 100m 격자 인구 (출발점)
 - data/processed/apartment_master.csv            : 좌표가 있는 단지 (출발점)
 - data/processed/wirye_tram_official_stations.geojson, sewook31/data/drt_stops.csv,
   data/seeds/drt_routes.json, data/processed/gtfs_wirye/stops.txt·routes.txt·trips.txt·stop_times.txt : 목적지
@@ -39,7 +39,7 @@ import requests
 
 PROJECT = Path(__file__).resolve().parents[1]
 AREA = PROJECT / "data/processed/gtfs_wirye/study_area.geojson"
-GRID = PROJECT / "data/processed/wirye_grid_population.csv"
+GRID = PROJECT / "data/processed/wirye_grid_population_all.csv"  # 위례 3개 행정동 100m 격자 (build_wirye_grid_population_all.py)
 APTS = PROJECT / "data/processed/apartment_master.csv"
 TRAM = PROJECT / "data/processed/wirye_tram_official_stations.geojson"
 DRT_CSV = PROJECT / "sewook31/data/drt_stops.csv"
@@ -209,7 +209,7 @@ def main() -> int:
     pop = grid_out["인구"]
     def pop_share(col, limit_m):
         return round(float(pop[grid_out[col] > limit_m].sum() / pop.sum()), 4)
-    det = grid_out["트램역_우회계수"].replace([np.inf, -np.inf], np.nan).dropna()
+    det = grid_out.loc[pop > 0, "트램역_우회계수"].replace([np.inf, -np.inf], np.nan).dropna()
     summary = dict(
         walk_speed_mps=WALK_MPS, walk_speed_status="assumption",
         graph=dict(nodes=g.number_of_nodes(), edges=g.number_of_edges()),
@@ -219,14 +219,20 @@ def main() -> int:
         population_share_tram_walk_over=dict(m700=pop_share("트램역_보행m", 700), m1000=pop_share("트램역_보행m", 1000),
                                              m1500=pop_share("트램역_보행m", 1500)),
         population_share_bus_walk_over_300m=pop_share("버스정류장_보행m", 300),
-        median_walk_min=dict(tram=float(grid_out["트램역_보행분"].median()), bus=float(grid_out["버스정류장_보행분"].median()),
-                             drt=float(grid_out["DRT정류장_보행분"].median())),
-        note="격자 인구 가중. 보행속도 1.2 m/s 가정. 단지 좌표는 19곳 중 좌표가 있는 곳만.",
+        median_walk_min_populated=dict(tram=float(grid_out.loc[pop > 0, "트램역_보행분"].median()), bus=float(grid_out.loc[pop > 0, "버스정류장_보행분"].median()),
+                             drt=float(grid_out.loc[pop > 0, "DRT정류장_보행분"].median())),
+        by_dong={d: dict(population=int(grp["인구"].sum()),
+                         tram_walk_over_700m=round(float(grp.loc[grp["트램역_보행m"] > 700, "인구"].sum() / max(grp["인구"].sum(), 1)), 4),
+                         tram_walk_over_1000m=round(float(grp.loc[grp["트램역_보행m"] > 1000, "인구"].sum() / max(grp["인구"].sum(), 1)), 4),
+                         median_tram_walk_min=float(grp.loc[grp["인구"] > 0, "트램역_보행분"].median()))
+                 for d, grp in grid_out.groupby("행정동")} if "행정동" in grid_out else {},
+        population_by_nearest_tram=grid_out.groupby("트램역_가장가까운")["인구"].sum().sort_values(ascending=False).astype(int).to_dict(),
+        note="격자 인구 가중(100m 격자, 2024). 보행속도 1.2 m/s 가정. 단지 좌표는 19곳 중 좌표가 있는 곳만.",
     )
     (OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     (OUT / "SOURCE.md").write_text(
         "# 출처\n\n- 보행 네트워크: © OpenStreetMap contributors (ODbL), Overpass API 로 받음\n"
-        "- 격자 인구: data/processed/wirye_grid_population.csv\n- 정류장: 위례 GTFS(국토교통부 TAGO 기반 2024), 트램 GIS, DRT 정류장(캡스톤)\n"
+        "- 격자 인구: data/processed/wirye_grid_population_all.csv (통계청 2024 100m 격자, 위례 3개 행정동)\n- 정류장: 위례 GTFS(국토교통부 TAGO 기반 2024), 트램 GIS, DRT 정류장(캡스톤)\n"
         "- 보행속도 1.2 m/s 는 가정값\n- 생성: `scripts/build_walk_access.py`\n", encoding="utf-8")
 
     print(json.dumps(summary, ensure_ascii=False, indent=2))

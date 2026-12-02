@@ -11,13 +11,22 @@
     "111",
     "112"
   ],
-  "branch_excluded": [
-    "108",
-    "109",
-    "110"
-  ],
+  "branch": {
+    "stations": [
+      "108",
+      "109",
+      "110"
+    ],
+    "status": "estimated",
+    "method": "본선 평균 속도 17.5 km/h 로 거리 환산",
+    "segment_minutes": {
+      "108->109": 1.67,
+      "109->110": 1.89
+    },
+    "operation": "108↔110 셔틀, 본선 열차의 108 정차에 맞춤 (가정)"
+  },
   "trips_per_direction": 81,
-  "total_trips": 162,
+  "total_trips": 324,
   "one_way_minutes": 14.0,
   "first_departure": "06:00:00",
   "last_departure": "23:30:00",
@@ -29,5 +38,5 @@
   ],
   "status": "assumption",
   "timetable_source": "data\\assumptions\\tram_timetable.json",
-  "created_at": "2026-11-25T02:32:39+00:00"
+  "created_at": "2026-12-02T08:43:30+00:00"
 }

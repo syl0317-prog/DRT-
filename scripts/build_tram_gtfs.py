@@ -13,7 +13,8 @@
 
 규칙과 한계
 - 개통 전이라 공식 GTFS 가 없습니다. 시간표 전체가 가정값(assumption)입니다.
-- 본선 101 마천역 → 112 복정역만 만듭니다. 지선(108→109→110)은 구간 소요시간이 없어 넣지 않습니다.
+- 본선 101 마천역 → 112 복정역은 구간 소요시간 근거(서울시 보도)가 있는 값으로 만듭니다.
+- 지선 108→109→110 은 구간 소요시간 출처가 없어 본선 평균 속도로 추정하고, 108↔110 셔틀(본선 열차 108 정차에 맞춤)로 가정합니다. 별도 노선 TRAM_WIRYE_BRANCH, 추정값.
 - 양방향을 만들고, 역방향은 같은 구간 시간을 거꾸로 씁니다.
 - 구간 시간에 정차시간이 포함됐다고 보고 각 정거장의 도착=출발로 둡니다.
 - 기점 출발을 첫차부터 막차까지 냅니다. 첨두 시간대(정거장 기준) 동안 모든 정거장에 첨두 배차로
@@ -40,6 +41,7 @@ MERGED_OUT = PROJECT / "data/processed/gtfs_wirye_tram"
 
 AGENCY_ID = "WIRYE_TRAM"
 ROUTE_ID = "TRAM_WIRYE_MAIN"
+BRANCH_ROUTE_ID = "TRAM_WIRYE_BRANCH"
 SERVICE_ID = "TRAM_DAILY"
 ROUTE_TYPE_TAGO_URBAN_RAIL = "1"
 
@@ -87,6 +89,15 @@ def origin_departures(service: dict, one_way_sec: float) -> list[int]:
     return out
 
 
+def offsets_for(seq: list[str], segs: dict) -> list[float]:
+    """기점부터 각 정거장까지 누적 소요시간(초). 역방향은 같은 구간 시간을 씁니다."""
+    offsets, acc = [0.0], 0.0
+    for a, b in zip(seq, seq[1:]):
+        acc += segs.get((a, b), segs.get((b, a))) * 60
+        offsets.append(acc)
+    return offsets
+
+
 def build_tram_feed() -> tuple[dict[str, pd.DataFrame], dict]:
     tt = json.loads(TIMETABLE.read_text(encoding="utf-8"))
     main, service = tt["main_line"], tt["service"]
@@ -109,10 +120,7 @@ def build_tram_feed() -> tuple[dict[str, pd.DataFrame], dict]:
     departures = origin_departures(service, one_way_sec)
     trips, stop_times = [], []
     for direction, seq in patterns.items():
-        offsets, acc = [0.0], 0.0
-        for a, b in zip(seq, seq[1:]):
-            acc += segs.get((a, b), segs.get((b, a))) * 60
-            offsets.append(acc)
+        offsets = offsets_for(seq, segs)
         for dep in departures:
             trip_id = f"TRAM_MAIN_{direction}_{sec_to_gtfs(dep).replace(':', '')}"
             trips.append(dict(route_id=ROUTE_ID, service_id=SERVICE_ID, trip_id=trip_id, shape_id="",
@@ -123,20 +131,60 @@ def build_tram_feed() -> tuple[dict[str, pd.DataFrame], dict]:
                 stop_times.append(dict(trip_id=trip_id, arrival_time=t, departure_time=t, stop_id=stop_id(no),
                                        stop_sequence=str(i), pickup_type="0", drop_off_type="0", timepoint="0"))
 
+    # 지선 108→109→110: 구간 소요시간 출처가 없어 본선 평균 속도(거리/시간)로 추정합니다.
+    # 운행 방식도 공식 자료가 없어 108↔110 셔틀로 두고, 본선 열차가 108 에 설 때 맞춰 출발·도착하게 합니다.
+    branch = tt.get("branch_line") or {}
+    branch_info = None
+    routes = [dict(route_id=ROUTE_ID, agency_id=AGENCY_ID, route_short_name="위례선",
+                   route_long_name="마천역-복정역 (가상 시간표)", route_type=ROUTE_TYPE_TAGO_URBAN_RAIL)]
+    if branch.get("station_order"):
+        main_dist = sum(float(s["distance_m"]) for s in main["segments"])
+        speed_m_per_sec = main_dist / one_way_sec
+        b_order = branch["station_order"]
+        b_secs = {(s["from"], s["to"]): (float(s["minutes"]) * 60 if s.get("minutes") is not None
+                                         else float(s["distance_m"]) / speed_m_per_sec) for s in branch["segments"]}
+        b_offsets, acc = [0.0], 0.0
+        for a, b in zip(b_order, b_order[1:]):
+            acc += b_secs[(a, b)]
+            b_offsets.append(acc)
+        junction = b_order[0]
+        main_at = {d: offsets_for(seq, segs)[seq.index(junction)] for d, seq in patterns.items()}
+        stops = pd.concat([stops, pd.DataFrame([dict(
+            stop_id=stop_id(no), stop_name=f"{features[no]['properties']['station_name']}(위례선 지선)",
+            stop_lat=f"{features[no]['geometry']['coordinates'][1]:.6f}",
+            stop_lon=f"{features[no]['geometry']['coordinates'][0]:.6f}") for no in b_order[1:]])], ignore_index=True)
+        for dep in departures:
+            out_dep = dep + main_at[0]                      # 본선(마천→복정) 열차가 108 에 설 때 지선 출발
+            back_arr = dep + main_at[1]                     # 본선(복정→마천) 열차가 108 에 설 때 지선 도착
+            for direction, seq, start in ((0, b_order, out_dep), (1, list(reversed(b_order)), back_arr - b_offsets[-1])):
+                offs = b_offsets if direction == 0 else [b_offsets[-1] - o for o in reversed(b_offsets)]
+                trip_id = f"TRAM_BRANCH_{direction}_{sec_to_gtfs(start).replace(':', '')}"
+                trips.append(dict(route_id=BRANCH_ROUTE_ID, service_id=SERVICE_ID, trip_id=trip_id, shape_id="",
+                                  direction_id=str(direction), trip_headsign=features[seq[-1]]["properties"]["station_name"]))
+                for i, (no, off) in enumerate(zip(seq, offs), start=1):
+                    t = sec_to_gtfs(start + off)
+                    stop_times.append(dict(trip_id=trip_id, arrival_time=t, departure_time=t, stop_id=stop_id(no),
+                                           stop_sequence=str(i), pickup_type="0", drop_off_type="0", timepoint="0"))
+        routes.append(dict(route_id=BRANCH_ROUTE_ID, agency_id=AGENCY_ID, route_short_name="위례선 지선",
+                           route_long_name="위례역사공원-남위례역 (추정 소요시간, 가정 셔틀)",
+                           route_type=ROUTE_TYPE_TAGO_URBAN_RAIL))
+        branch_info = dict(stations=b_order, status="estimated",
+                           method=f"본선 평균 속도 {speed_m_per_sec * 3.6:.1f} km/h 로 거리 환산",
+                           segment_minutes={f"{a}->{b}": round(b_secs[(a, b)] / 60, 2) for a, b in zip(b_order, b_order[1:])},
+                           operation="108↔110 셔틀, 본선 열차의 108 정차에 맞춤 (가정)")
+
     feed = dict(
         agency=pd.DataFrame([dict(agency_id=AGENCY_ID, agency_name="위례선 트램(가상 시간표)",
                                   agency_url="https://www.seoul.go.kr/", agency_timezone="Asia/Seoul")]),
         stops=stops,
-        routes=pd.DataFrame([dict(route_id=ROUTE_ID, agency_id=AGENCY_ID, route_short_name="위례선",
-                                  route_long_name="마천역-복정역 (가상 시간표)",
-                                  route_type=ROUTE_TYPE_TAGO_URBAN_RAIL)]),
+        routes=pd.DataFrame(routes),
         trips=pd.DataFrame(trips),
         stop_times=pd.DataFrame(stop_times),
         calendar=pd.DataFrame([dict(service_id=SERVICE_ID, monday="1", tuesday="1", wednesday="1", thursday="1",
                                     friday="1", saturday="1", sunday="1", start_date="20260101", end_date="20301231")]),
     )
     info = dict(
-        stations=order, branch_excluded=tt.get("branch_line", {}).get("station_order"),
+        stations=order, branch=branch_info,
         trips_per_direction=len(departures), total_trips=len(trips),
         one_way_minutes=round(sum(segs[(a, b)] for a, b in zip(order, order[1:])), 3),
         first_departure=sec_to_gtfs(departures[0]), last_departure=sec_to_gtfs(departures[-1]),
@@ -182,7 +230,7 @@ def main() -> int:
         f"- 첫차 {info['first_departure']} · 막차 {info['last_departure']} · 첨두 {info['headway_peak_min']}분 "
         f"({', '.join(info['peak_periods'])}) · 비첨두 {info['headway_off_peak_min']}분: 모두 assumption\n"
         "- 정거장 좌표: `data/processed/wirye_tram_official_stations.geojson` (unverified)\n"
-        "- 지선 108→109→110 은 구간 소요시간이 없어 제외\n"
+        "- 지선 108→109→110: 구간 소요시간 출처가 없어 본선 평균 속도로 추정, 108↔110 셔틀 가정 (estimated)\n"
         "- route_type=1 은 TAGO 코드의 도시철도 (국제 GTFS 의 0=트램은 TAGO 에서 시내버스)\n\n"
         "생성: `scripts/build_tram_gtfs.py`\n", encoding="utf-8")
     print("트램 GTFS:", {k: len(v) for k, v in tram.items()}, "→", TRAM_OUT)
