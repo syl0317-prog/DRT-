@@ -193,6 +193,18 @@ def load_access() -> dict:
 
 
 @st.cache_data
+def load_speed() -> dict:
+    """VIEW-T 백분위 속도로 만든 노선별 첨두 혼잡계수 (build_viewt_speed_factors.py)."""
+    how = "`git pull` 로 VIEW-T 자료를 받은 뒤 `scripts/build_viewt_speed_factors.py` 를 실행하세요."
+    d = PROC / "viewt_speed"
+    return dict(
+        hourly=pd.read_csv(require(d / "hourly_speed.csv", how), encoding="utf-8-sig"),
+        factors=pd.read_csv(require(d / "route_factors.csv", how), encoding="utf-8-sig"),
+        summary=json.loads(require(d / "summary.json", how).read_text(encoding="utf-8")),
+    )
+
+
+@st.cache_data
 def load_od() -> dict:
     how = "`scripts/extract_wirye_od.py` 를 실행하세요."
     return dict(

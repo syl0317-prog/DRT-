@@ -22,7 +22,8 @@ with st.expander("계산 가정", icon=":material/rule:"):
         f"- 걷기: 직선거리 × {r.DETOUR}(위례 보행망 실측 우회계수) ÷ {r.WALK_MPS} m/s, 정류장까지 최대 직선 {r.MAX_ACCESS_M} m\n"
         f"- 환승: 정류장 사이 직선 {r.MAX_TRANSFER_M} m 이내 도보, 최소 여유 {r.MIN_TRANSFER_S // 60}분\n"
         "- 버스·지하철: 2024 GTFS 대표일 시간표 (실제 지연 없음). 트램: 가상 시간표, 지선은 추정\n"
-        "- DRT: 캡스톤 운영 노선 R01~R04, 차내시간은 OSRM 도로 모형(혼잡 미반영). 트램 출발에 맞춰 환승역에 '여유 시간' 먼저 도착하도록 운행\n"
+        "- DRT: 캡스톤 운영 노선 R01~R04. 차내시간 = OSRM 도로 모형 × 혼잡계수(VIEW-T 성남 위례동 시군도 백분위 속도, 07·08·17·18시만, 그 밖은 모형 그대로). "
+        "시간표는 보통 날 속도로 짜서 트램 출발 '여유 시간' 전에 환승역에 닿게 하고, 실제로는 고른 날의 속도로 달립니다\n"
         "- R03·R04 정류장 좌표와 차량 접근은 현장 검증 전입니다"
     )
 
@@ -33,15 +34,20 @@ with st.form("journey_form", border=True):
     d_label = c2.selectbox("목적지", dst["label"], index=int(d_default[0]) if len(d_default) else 0, key="jr_dest")
     c3, c4 = st.columns(2)
     t_in = c3.time_input("출발 시각", value=time(7, 30), step=300, key="jr_time")
-    buffer = c4.slider("DRT 환승 여유 (트램 출발 몇 분 전 도착)", 1.0, 6.0, 3.0, 0.5, key="jr_buffer")
+    buffer = c4.slider("DRT 환승 여유 (트램 출발 몇 분 전 도착)", 1.0, 8.0, 3.0, 0.5, key="jr_buffer")
+    speed = st.segmented_control("DRT 도로 속도 (VIEW-T 2025-12 평일, 07·08·17·18시만)", list(r.SPEED_SCENARIOS),
+                                 default="보통 날 (중앙값)", key="jr_speed",
+                                 help="DRT 시간표는 보통 날 속도로 짜고, 실제로는 고른 날의 속도로 달린다고 봅니다. "
+                                      "느린 날에는 환승역에 늦게 닿아 다음 트램을 탈 수 있습니다.")
     go = st.form_submit_button("경로 비교", type="primary", icon=":material/route:")
+speed = speed or "모형 그대로"
 
 o = ori[ori["label"] == o_label].iloc[0]
 d = dst[dst["label"] == d_label].iloc[0]
 t0 = t_in.hour * 3600 + t_in.minute * 60
 
 with st.spinner("경로를 찾는 중…"):
-    base, plan, drt = r.compare((o.lat, o.lon), (d.lat, d.lon), t0, buffer)
+    base, plan, drt = r.compare((o.lat, o.lon), (d.lat, d.lon), t0, buffer, speed)
 
 if base is None and drt is None:
     st.warning("출발지나 목적지 주변 800m 안에 정류장이 없어 경로를 찾지 못했습니다.")
@@ -93,10 +99,10 @@ st.caption("위 목적지·출발 시각·여유 시간으로, 좌표가 있는 
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
-def batch(dest_label: str, dest_lat: float, dest_lon: float, t0: int, buffer: float) -> pd.DataFrame:
+def batch(dest_label: str, dest_lat: float, dest_lon: float, t0: int, buffer: float, speed: str) -> pd.DataFrame:
     rows = []
     for o_ in r.origins().itertuples():
-        b, p, dr = r.compare((o_.lat, o_.lon), (dest_lat, dest_lon), t0, buffer)
+        b, p, dr = r.compare((o_.lat, o_.lon), (dest_lat, dest_lon), t0, buffer, speed)
         rows.append(dict(출발지=o_.label, 구분=o_.구분,
                          현행_분=round(b.total_s / 60, 1) if b else None,
                          DRT포함_분=round(p.total_s / 60, 1) if p else None,
@@ -107,12 +113,12 @@ def batch(dest_label: str, dest_lat: float, dest_lon: float, t0: int, buffer: fl
 
 
 if st.button("전체 출발지 계산", icon=":material/table_chart:", key="jr_batch"):
-    st.session_state["jr_batch_args"] = (d_label, float(d.lat), float(d.lon), t0, float(buffer))
+    st.session_state["jr_batch_args"] = (d_label, float(d.lat), float(d.lon), t0, float(buffer), speed)
 args = st.session_state.get("jr_batch_args")
 if args:
     with st.spinner("출발지별로 계산하는 중…"):
         res = batch(*args)
-    st.caption(f"목적지 {args[0]} · 출발 {w.hhmm(args[3])} · DRT 여유 {args[4]:g}분")
+    st.caption(f"목적지 {args[0]} · 출발 {w.hhmm(args[3])} · DRT 여유 {args[4]:g}분 · 도로 속도 {args[5]}")
     gain = res["단축_분"].fillna(0)
     with st.container(horizontal=True):
         st.metric("DRT 로 빨라지는 출발지", f"{int((gain > 0).sum())} / {len(res)}곳", border=True)

@@ -17,6 +17,7 @@ page = st.navigation(
         "분석": [
             st.Page("app_pages/access.py", title="트램 접근성", icon=":material/directions_walk:"),
             st.Page("app_pages/journey.py", title="경로 비교", icon=":material/route:"),
+            st.Page("app_pages/speed.py", title="도로 속도", icon=":material/speed:"),
             st.Page("app_pages/demand.py", title="통행 수요", icon=":material/groups:"),
         ],
         "정보": [

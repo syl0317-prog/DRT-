@@ -248,7 +248,30 @@ def drt_legs() -> pd.DataFrame:
     return d[["route_id", "stop_id", "stop_name", "latitude", "longitude", "destination_name", "ride_min", "tram_stop"]].reset_index(drop=True)
 
 
-def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R01", "R02", "R03", "R04")):
+SPEED_SCENARIOS = {"모형 그대로": None, "보통 날 (중앙값)": "k_보통날", "느린 날 (하위 15%)": "k_느린날"}
+
+
+def speed_factor(route_id: str, t: float, scenario: str) -> tuple[float, float, str]:
+    """(시간표 계획용 k, 실제 운행 k, 설명). VIEW-T 는 07·08·17·18시만 있어 그 밖의 시각은 모형 그대로 둡니다.
+
+    운영자는 보통 날 속도로 DRT 시간표를 짜고(계획 k), 실제로는 고른 시나리오의 속도로 달린다고 봅니다.
+    실제가 계획보다 느리면 환승역 도착이 늦어져 다음 트램을 탈 수 있습니다.
+    """
+    col = SPEED_SCENARIOS.get(scenario)
+    if col is None:
+        return 1.0, 1.0, "모형 그대로"
+    try:
+        f = w.load_speed()["factors"]
+    except w.MissingData:
+        return 1.0, 1.0, "VIEW-T 없음 · 모형 그대로"
+    row = f[(f["route_id"] == route_id) & (f["시각"] == int(t // 3600))]
+    if row.empty:
+        return 1.0, 1.0, "VIEW-T 시간대 밖 · 모형 그대로"
+    return float(row["k_보통날"].iat[0]), float(row[col].iat[0]), f"VIEW-T {scenario} ×{float(row[col].iat[0]):.2f}"
+
+
+def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R01", "R02", "R03", "R04"),
+             speed: str = "모형 그대로"):
     """DRT 정류장까지 걷고, 트램 출발에 맞춘 DRT 로 환승역까지 간 뒤 GTFS 로 이어 가는 가장 빠른 경로."""
     net = network()
     legs = drt_legs()
@@ -266,18 +289,19 @@ def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R
             continue
         walk_sec = float(walk_s(d))
         at_stop = t0 + walk_sec
-        ride = r.ride_min * 60
+        k_plan, k_real, k_note = speed_factor(r.route_id, at_stop, speed)
+        ride_plan, ride = r.ride_min * 60 * k_plan, r.ride_min * 60 * k_real
         ti = net.index[r.tram_stop]
         tram = feed_dep[(feed_dep["stop_id"] == r.tram_stop) & feed_dep["route_id"].str.startswith("TRAM_")]
         # 트램 방향마다 따로 맞춥니다. 한쪽 방향 트램에 맞춘 DRT 를 타고 반대 방향으로 갔다 돌아오는 경로를 막기 위해서입니다.
         for _, grp in tram.groupby(["route_id", "direction_id"]):
             tram_deps = np.sort(grp["dep"].unique())
-            # DRT 는 트램 출발 buffer 분 전에 환승역에 닿도록 정류장을 출발 → 정류장 출발 = 트램 출발 - buffer - 차내시간
-            stop_deps = tram_deps - buffer_min * 60 - ride
+            # DRT 는 트램 출발 buffer 분 전에 환승역에 닿도록 정류장을 출발 → 정류장 출발 = 트램 출발 - buffer - 계획 차내시간
+            stop_deps = tram_deps - buffer_min * 60 - ride_plan
             k = np.searchsorted(stop_deps, at_stop)
             if k >= len(stop_deps):
                 continue
-            drt_dep, drt_arr = float(stop_deps[k]), float(stop_deps[k] + ride)
+            drt_dep, drt_arr = float(stop_deps[k]), float(stop_deps[k] + ride)   # 실제 도착은 실제 속도로
             arrive, label = csa(net, {ti: drt_arr}, int(drt_arr))
             end = min(egr, key=lambda i: arrive[i] + egr[i])
             total_end = float(arrive[end] + egr[end])
@@ -286,10 +310,10 @@ def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R
             rides = sum(1 for leg in backtrack(net, label, end)[0] if leg["kind"] == "승차")
             key = (round(total_end), rides)
             if best is None or key < best[0]:
-                best = (key, r, walk_sec, drt_dep, drt_arr, label, end, egr[end], ti)
+                best = (key, r, walk_sec, drt_dep, drt_arr, label, end, egr[end], ti, k_note)
     if best is None:
         return None
-    _, r, walk_sec, drt_dep, drt_arr, label, end, egress, ti = best
+    _, r, walk_sec, drt_dep, drt_arr, label, end, egress, ti, k_note = best
     pre = [
         dict(구분="걷기", 내용=f"출발지 → DRT {r.stop_name} ({r.stop_id})", 시작=w.hhmm(t0), 끝=w.hhmm(t0 + walk_sec),
              분=round(walk_sec / 60, 1), walk_s=walk_sec, _path=[("walk", [list(origin), [r.latitude, r.longitude]])], _end=t0 + walk_sec),
@@ -297,7 +321,7 @@ def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R
     if drt_dep > t0 + walk_sec:
         pre.append(dict(구분="대기", 내용=f"DRT {r.stop_id}", 시작=w.hhmm(t0 + walk_sec), 끝=w.hhmm(drt_dep),
                         분=round((drt_dep - t0 - walk_sec) / 60, 1), wait_s=drt_dep - t0 - walk_sec, _end=drt_dep))
-    pre.append(dict(구분="DRT", 내용=f"{r.route_id}: {r.stop_name} → {r.destination_name} (트램 환승, 여유 {buffer_min:g}분)",
+    pre.append(dict(구분="DRT", 내용=f"{r.route_id}: {r.stop_name} → {r.destination_name} (여유 {buffer_min:g}분 · {k_note})",
                     시작=w.hhmm(drt_dep), 끝=w.hhmm(drt_arr), 분=round((drt_arr - drt_dep) / 60, 1), ride_s=drt_arr - drt_dep,
                     _path=[("drt", [[r.latitude, r.longitude], [net.lat[ti], net.lon[ti]]])], _end=drt_arr))
     legs_after, _ = backtrack(net, label, end)
@@ -341,9 +365,9 @@ def destinations() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def compare(origin, dest, t0: int, buffer_min: float = 3.0):
+def compare(origin, dest, t0: int, buffer_min: float = 3.0, speed: str = "모형 그대로"):
     base = transit(origin, dest, t0)
-    drt = with_drt(origin, dest, t0, buffer_min)
+    drt = with_drt(origin, dest, t0, buffer_min, speed=speed)
     plan = drt if (drt and (base is None or drt.total_s < base.total_s)) else base
     if plan is not None and plan is base:
         plan = Journey("DRT 포함", base.total_s, base.arrive_s, base.legs, base.path, base.breakdown)
