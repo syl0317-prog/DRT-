@@ -21,8 +21,11 @@ rows = [
      "scripts/fill_apartment_coords_osm.py", "15곳 OSM 매칭, 검증 필요"),
     ("통행 수요 O-D", "data/processed/od_wirye/", "수도권 생활이동 O-D (서울 열린데이터광장)",
      "scripts/extract_wirye_od.py", "집계 기간 미확인 → 비중만 사용"),
-    ("도로 주행속도", "data/processed/viewt_speed/", "VIEW-T(KTDB) 백분위 주행속도 2025-12 평일 (팀원 수집)",
-     "scripts/build_viewt_speed_factors.py", "성남 위례동 시군도, 07·08·17·18시. 링크 선형 없어 지역 대표값"),
+    ("도로 주행속도 (지역)", "data/processed/viewt_speed/", "VIEW-T(KTDB) 백분위 주행속도 2025-12 평일 (팀원 수집)",
+     "scripts/build_viewt_speed_factors.py", "성남 위례동 시군도, 07·08·17·18시"),
+    ("노선별 도로 속도", "data/processed/route_speed/",
+     "CAMUS-LAB data-road_network_eta (OSM + KTDB 2024 시간대 속도, CC BY-NC 4.0) + VIEW-T",
+     "scripts/build_route_road_speeds.py", "도로망 원본(경기·서울 그래프)은 git 밖. 노선 10m 조각을 도로 링크에 매칭"),
 ]
 table = [dict(자료=r[0], 파일=r[1], 출처=r[2], 생성=r[3], 비고=r[4],
               있음=(w.PROJECT / r[1]).exists()) for r in rows]

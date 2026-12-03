@@ -194,13 +194,20 @@ def load_access() -> dict:
 
 @st.cache_data
 def load_speed() -> dict:
-    """VIEW-T 백분위 속도로 만든 노선별 첨두 혼잡계수 (build_viewt_speed_factors.py)."""
-    how = "`git pull` 로 VIEW-T 자료를 받은 뒤 `scripts/build_viewt_speed_factors.py` 를 실행하세요."
-    d = PROC / "viewt_speed"
+    """노선별 시간대 혼잡계수.
+
+    factors: 노선을 실제 도로(KTDB 2024 시간대 속도)에 붙여 계산한 값 (build_route_road_speeds.py), 06~23시
+    hourly: 위례동 시군도 VIEW-T 백분위 속도 분포 (build_viewt_speed_factors.py), 07·08·17·18시
+    """
+    d, a = PROC / "route_speed", PROC / "viewt_speed"
+    how_r = "`scripts/build_route_road_speeds.py` 를 실행하세요 (도로망은 CAMUS-LAB/data-road_network_eta 에서 내려받음)."
+    how_a = "`git pull` 로 VIEW-T 자료를 받은 뒤 `scripts/build_viewt_speed_factors.py` 를 실행하세요."
     return dict(
-        hourly=pd.read_csv(require(d / "hourly_speed.csv", how), encoding="utf-8-sig"),
-        factors=pd.read_csv(require(d / "route_factors.csv", how), encoding="utf-8-sig"),
-        summary=json.loads(require(d / "summary.json", how).read_text(encoding="utf-8")),
+        factors=pd.read_csv(require(d / "route_factors.csv", how_r), encoding="utf-8-sig"),
+        coverage=pd.read_csv(require(d / "route_coverage.csv", how_r), encoding="utf-8-sig"),
+        summary=json.loads(require(d / "summary.json", how_r).read_text(encoding="utf-8")),
+        hourly=pd.read_csv(require(a / "hourly_speed.csv", how_a), encoding="utf-8-sig"),
+        area_summary=json.loads(require(a / "summary.json", how_a).read_text(encoding="utf-8")),
     )
 
 

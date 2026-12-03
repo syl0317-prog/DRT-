@@ -30,7 +30,7 @@ DETOUR = 1.42
 MAX_ACCESS_M = 800        # 출발·도착 지점에서 정류장까지 최대 직선거리
 MAX_TRANSFER_M = 300      # 정류장 사이 도보 환승 최대 직선거리
 MIN_TRANSFER_S = 60
-SEARCH_WINDOW_S = 3 * 3600
+SEARCH_WINDOW_S = 2 * 3600
 TRANSFER_STATION_STOP = {"T01": "TRAM_106", "T02": "TRAM_108", "R03-BOKJEONG": "TRAM_112", "R04-BOKJEONG": "TRAM_112"}
 
 
@@ -60,6 +60,17 @@ class Network:
     trip_headsign: np.ndarray
     footpaths: list = field(default_factory=list)   # stop 인덱스 → [(이웃, 초)]
     index: dict = field(default_factory=dict)        # stop_id → 인덱스
+    # 탐색 루프용 파이썬 리스트 (numpy 원소 하나씩 읽기는 느림)
+    l_dep: list = field(default_factory=list)
+    l_arr: list = field(default_factory=list)
+    l_trip: list = field(default_factory=list)
+    l_dep_stop: list = field(default_factory=list)
+    l_arr_stop: list = field(default_factory=list)
+
+    def __post_init__(self):
+        self.l_dep, self.l_arr = self.c_dep.tolist(), self.c_arr.tolist()
+        self.l_trip = self.c_trip.tolist()
+        self.l_dep_stop, self.l_arr_stop = self.c_dep_stop.tolist(), self.c_arr_stop.tolist()
 
 
 @st.cache_resource(show_spinner="경로 탐색용 연결망을 만드는 중…")
@@ -100,20 +111,28 @@ def stops_near(net: Network, lat, lon, max_m=MAX_ACCESS_M):
     return [(int(i), float(walk_s(d[i])), float(d[i])) for i in near]
 
 
-def csa(net: Network, sources: dict[int, float], t0: int):
-    """sources: {정류장 인덱스: 그 정류장 도착 시각(초)}. 가장 빠른 도착 시각과 역추적 라벨."""
+def csa(net: Network, sources: dict[int, float], t0: int, targets: dict[int, float] | None = None):
+    """sources: {정류장 인덱스: 그 정류장 도착 시각(초)}. 가장 빠른 도착 시각과 역추적 라벨.
+
+    targets({정류장: 도보 egress 초})를 주면, 남은 연결의 출발 시각이 지금까지 찾은 가장 빠른 목적지 도착보다
+    늦어지는 순간 멈춥니다(그 뒤 연결로는 더 빨리 도착할 수 없음).
+    """
     n = len(net.stop_ids)
-    arrive = np.full(n, np.inf)
+    inf = math.inf
+    arrive = [inf] * n
     label: list = [None] * n
     for s, t in sources.items():
         if t < arrive[s]:
             arrive[s] = t
             label[s] = ("src",)
     trip_board: dict[int, int] = {}
-    lo = np.searchsorted(net.c_dep, t0, side="left")
-    hi = np.searchsorted(net.c_dep, t0 + SEARCH_WINDOW_S, side="right")
-    cd, ca, ct, cs, cr = net.c_dep, net.c_arr, net.c_trip, net.c_dep_stop, net.c_arr_stop
+    lo = int(np.searchsorted(net.c_dep, t0, side="left"))
+    hi = int(np.searchsorted(net.c_dep, t0 + SEARCH_WINDOW_S, side="right"))
+    cd, ca, ct, cs, cr = net.l_dep, net.l_arr, net.l_trip, net.l_dep_stop, net.l_arr_stop
+    best_target = min((arrive[s] + e for s, e in targets.items()), default=inf) if targets else inf
     for k in range(lo, hi):
+        if cd[k] >= best_target:
+            break
         trip = ct[k]
         if trip not in trip_board:
             ds = cs[k]
@@ -125,11 +144,28 @@ def csa(net: Network, sources: dict[int, float], t0: int):
         if t_arr < arrive[a]:
             arrive[a] = t_arr
             label[a] = ("ride", trip, trip_board[trip], k)
+            if targets and a in targets and t_arr + targets[a] < best_target:
+                best_target = t_arr + targets[a]
             for nb, wsec in net.footpaths[a]:
                 if t_arr + wsec < arrive[nb]:
                     arrive[nb] = t_arr + wsec
                     label[nb] = ("walk", a, wsec)
+                    if targets and nb in targets and t_arr + wsec + targets[nb] < best_target:
+                        best_target = t_arr + wsec + targets[nb]
     return arrive, label
+
+
+_TRAM_SCAN: dict = {}
+
+
+def csa_from_station(net: Network, station: int, t: float):
+    """DRT 로 트램 환승역에 도착한 뒤의 탐색. 여러 출발지가 같은 역·같은 시각에 닿으므로 결과를 재사용합니다."""
+    key = (station, int(round(t)))
+    if key not in _TRAM_SCAN:
+        if len(_TRAM_SCAN) > 2000:
+            _TRAM_SCAN.clear()
+        _TRAM_SCAN[key] = csa(net, {station: t}, int(t))
+    return _TRAM_SCAN[key]
 
 
 def backtrack(net: Network, label, stop: int):
@@ -220,7 +256,7 @@ def transit(origin, dest, t0: int, scenario="현행"):
         return None
     access = {i: s for i, s, _ in acc}
     direct_walk = float(walk_s(haversine_m(origin[0], origin[1], dest[0], dest[1])))
-    arrive, label = csa(net, {i: t0 + s for i, s in access.items()}, t0)
+    arrive, label = csa(net, {i: t0 + s for i, s in access.items()}, t0, targets=egr)
     best = min(egr, key=lambda i: arrive[i] + egr[i])
     best_t = arrive[best] + egr[best]
     if not math.isfinite(best_t) or direct_walk <= best_t - t0:
@@ -252,8 +288,10 @@ SPEED_SCENARIOS = {"모형 그대로": None, "보통 날 (중앙값)": "k_보통
 
 
 def speed_factor(route_id: str, t: float, scenario: str) -> tuple[float, float, str]:
-    """(시간표 계획용 k, 실제 운행 k, 설명). VIEW-T 는 07·08·17·18시만 있어 그 밖의 시각은 모형 그대로 둡니다.
+    """(시간표 계획용 k, 실제 운행 k, 설명).
 
+    k 는 노선을 실제 도로에 붙여 KTDB 2024 시간대 속도로 구한 차내시간 / OSRM 모형 차내시간 (06~23시).
+    느린 날은 VIEW-T 하위 15% 속도 비율을 곱한 값이며 07·08·17·18시 밖에서는 보통 날과 같습니다.
     운영자는 보통 날 속도로 DRT 시간표를 짜고(계획 k), 실제로는 고른 시나리오의 속도로 달린다고 봅니다.
     실제가 계획보다 느리면 환승역 도착이 늦어져 다음 트램을 탈 수 있습니다.
     """
@@ -263,11 +301,11 @@ def speed_factor(route_id: str, t: float, scenario: str) -> tuple[float, float, 
     try:
         f = w.load_speed()["factors"]
     except w.MissingData:
-        return 1.0, 1.0, "VIEW-T 없음 · 모형 그대로"
+        return 1.0, 1.0, "도로 속도 자료 없음 · 모형 그대로"
     row = f[(f["route_id"] == route_id) & (f["시각"] == int(t // 3600))]
     if row.empty:
-        return 1.0, 1.0, "VIEW-T 시간대 밖 · 모형 그대로"
-    return float(row["k_보통날"].iat[0]), float(row[col].iat[0]), f"VIEW-T {scenario} ×{float(row[col].iat[0]):.2f}"
+        return 1.0, 1.0, "도로 속도 시간대 밖 · 모형 그대로"
+    return float(row["k_보통날"].iat[0]), float(row[col].iat[0]), f"도로 속도 {scenario} ×{float(row[col].iat[0]):.2f}"
 
 
 def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R01", "R02", "R03", "R04"),
@@ -302,7 +340,7 @@ def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R
             if k >= len(stop_deps):
                 continue
             drt_dep, drt_arr = float(stop_deps[k]), float(stop_deps[k] + ride)   # 실제 도착은 실제 속도로
-            arrive, label = csa(net, {ti: drt_arr}, int(drt_arr))
+            arrive, label = csa_from_station(net, ti, drt_arr)
             end = min(egr, key=lambda i: arrive[i] + egr[i])
             total_end = float(arrive[end] + egr[end])
             if not math.isfinite(total_end):
