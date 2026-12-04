@@ -9,7 +9,7 @@ import streamlit as st
 
 import router as r
 import webdata as w
-from views.common import scroll_panel
+from views.common import chart, header, legend, metrics, note, scroll_panel, section
 
 STYLE = {"walk": dict(color="#666", weight=3, dash_array="4"), "bus": dict(color="#1f77b4", weight=5),
          "rail": dict(color="#444", weight=5), "tram": dict(color="#7b2d8e", weight=7), "drt": dict(color="#d62728", weight=6)}
@@ -49,8 +49,9 @@ def run():
     fg = folium.FeatureGroup(name="경로")
 
     with scroll_panel():
-        st.caption("① 현행(걷기+버스·지하철·트램) vs ② DRT 포함(현행과 'DRT→트램 환승' 중 빠른 쪽)")
-        with st.form("jr_form", border=True):
+        header("경로 비교 (RQ2)", "① 현행(걷기+버스·지하철·트램)과 ② DRT 포함(현행과 'DRT→트램 환승' 중 빠른 쪽)을 같은 출발 시각으로 비교합니다.")
+        section("비교 조건")
+        with st.form("jr_form", border=False):
             o_label = st.selectbox("출발지", ori["label"], index=int((ori["label"] == "단지 · 위례센트럴자이").idxmax()),
                                    key="jr_origin")
             d_default = dst.index[dst["label"] == "지하철 · 복정역"]
@@ -70,16 +71,17 @@ def run():
         if base is None and drt is None:
             st.warning("출발지나 목적지 주변 800m 안에 정류장이 없어 경로를 찾지 못했습니다.")
         else:
+            section("통행시간", f"{o_label.split(' · ')[-1]} → {d_label.split(' · ')[-1]} · {w.hhmm(t0)} 출발")
             c1, c2 = st.columns(2)
             for col, j, title in ((c1, base, "① 현행"), (c2, plan, "② DRT 포함")):
                 with col:
                     if j is None:
-                        st.metric(title, "경로 없음", border=True)
+                        st.metric(title, "경로 없음")
                         continue
                     delta = None
                     if j is plan and base is not None and abs(plan.total_s - base.total_s) >= 3:
                         delta = f"{(plan.total_s - base.total_s) / 60:+.1f}분"
-                    st.metric(title, f"{j.total_s / 60:.1f}분", delta=delta, delta_color="inverse", border=True,
+                    st.metric(title, f"{j.total_s / 60:.1f}분", delta=delta, delta_color="inverse",
                               help=f"도착 {w.hhmm(j.arrive_s)}")
                     b = j.breakdown
                     st.caption(f"걷기 {b['걷기']} · 대기 {b['대기']} · 차내 {b['차내']}분 · 환승 {b['환승']}회")
@@ -91,10 +93,10 @@ def run():
                 if j is not None:
                     with st.expander(title):
                         st.dataframe(pd.DataFrame(j.legs), hide_index=True)
-            st.caption("지도: 회색 점선 걷기 · 파랑 버스 · 진회색 지하철 · 보라 트램 · 빨강 DRT (② 경로는 살짝 옆에 그림)")
+            legend([("#666", "걷기"), ("#1f77b4", "버스"), ("#444", "지하철"), ("#7b2d8e", "트램"), ("#d62728", "DRT")], shape="ln")
+            note("② 경로는 지도에서 살짝 옆에 그립니다. 소요시간은 GTFS 시간표와 KTDB 속도로 계산한 모형 추정값입니다.")
 
-        st.divider()
-        st.markdown("**전체 출발지 비교 (RQ2)** · 위 목적지·여유·속도로 28곳 계산, 지도에 색으로 표시")
+        section("전체 출발지 비교", "위 목적지·여유·속도로 28곳 계산")
         window = st.segmented_control("출발 시각", list(WINDOWS), default=list(WINDOWS)[0], key="jr_window")
         if st.button("전체 출발지 계산 (약 1분)", icon=":material/table_chart:", key="jr_batch"):
             st.session_state["jr_batch_args"] = (d_label, float(d.lat), float(d.lon),
@@ -107,17 +109,15 @@ def run():
             span = w.hhmm(args[3][0]) if len(args[3]) == 1 else f"{w.hhmm(args[3][0])}~{w.hhmm(args[3][-1])} 평균"
             st.caption(f"목적지 {args[0]} · {span} · 여유 {args[4]:g}분 · {args[5]}")
             gain = res["단축_분"].fillna(0)
-            with st.container(horizontal=True):
-                st.metric("빨라지는 출발지", f"{int((gain > 0.05).sum())}/{len(res)}곳", border=True)
-                st.metric("평균 단축", f"{gain[gain > 0.05].mean():.1f}분" if (gain > 0.05).any() else "-", border=True)
-                st.metric("최대 단축", f"{gain.max():.1f}분", border=True)
-            st.caption("지도 색: <span style='color:#1a9850'>●</span> 3분 이상 · <span style='color:#a6d96a'>●</span> 1~3분 · "
-                       "<span style='color:#fdae61'>●</span> 1분 미만 · <span style='color:#9e9e9e'>●</span> 효과 없음",
-                       unsafe_allow_html=True)
-            st.altair_chart(alt.Chart(res.dropna(subset=["현행_분"]), height=420).mark_bar().encode(
-                x=alt.X("단축_분:Q", title="평균 단축(분)"), y=alt.Y("출발지:N", sort="-x", title=None),
-                color=alt.Color("구분:N", legend=alt.Legend(orient="bottom", title=None)),
-                tooltip=["출발지", "현행_분", "DRT포함_분", "단축_분", "DRT가_빠른_비율"]))
+            metrics([("빨라지는 출발지", f"{int((gain > 0.05).sum())}/{len(res)}곳"),
+                     ("평균 단축", f"{gain[gain > 0.05].mean():.1f}분" if (gain > 0.05).any() else "-"),
+                     ("최대 단축", f"{gain.max():.1f}분")], per_row=3)
+            legend([("#1a9850", "3분 이상"), ("#a6d96a", "1~3분"), ("#fdae61", "1분 미만"), ("#9e9e9e", "효과 없음")], shape="dot")
+            rr = res.dropna(subset=["현행_분"])
+            chart(alt.Chart(rr).mark_bar(color="#337EAF").encode(
+                x=alt.X("단축_분:Q", title="평균 단축(분)"), y=alt.Y("출발지:N", sort="-x", title=None, axis=alt.Axis(labelLimit=150)),
+                color=alt.Color("구분:N", scale=alt.Scale(range=["#337EAF", "#17334C", "#D9822B"])),
+                tooltip=["출발지", "현행_분", "DRT포함_분", "단축_분", "DRT가_빠른_비율"]), height=max(200, 14 * len(rr)))
 
     # 지도 레이어
     if base is not None or drt is not None:

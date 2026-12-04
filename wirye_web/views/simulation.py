@@ -9,7 +9,7 @@ import streamlit as st
 
 import sim
 import webdata as w
-from views.common import CENTER, DRT_HEX, MAP_H, TRAM, ZOOM, scroll_panel
+from views.common import CENTER, DRT_HEX, MAP_H, TRAM, ZOOM, chart, header, note, scroll_panel, section
 
 PLAYER = Path(__file__).resolve().parents[1] / "sim_player.html"
 WINDOWS = {"출근 07~09시": (7, 9), "퇴근 17~19시": (17, 19)}
@@ -112,8 +112,9 @@ def run():
     has_sc = sim.smartcard_demand(inputs(), 0.3) is not None
 
     with scroll_panel():
+        header("DRT 시뮬레이션", "R01~R04 DRT가 트램 출발에 맞춰 운행할 때 승객 대기·환승을 30회 반복 계산하고, 왼쪽에서 그중 1회를 재생합니다.")
+        section("운영 조건")
         with st.form("sim_form", border=False):
-            st.markdown("**운영 조건**")
             window = st.segmented_control("시간대", list(WINDOWS), default=list(WINDOWS)[0], key="sim_window")
             c1, c2 = st.columns(2)
             day = c1.segmented_control("실제 도로", ["보통 날", "느린 날"], default="보통 날", key="sim_day",
@@ -141,8 +142,7 @@ def run():
             res = simulate(*args)
         m, sd = res["mean"], res["sd"]
 
-        st.markdown(f"**결과** <span style='color:#5b6773;font-size:11.5px'>시뮬레이션 추정 · {REPS}회 평균 ± 표준편차</span>",
-                    unsafe_allow_html=True)
+        section("결과", f"시뮬레이션 추정 · {REPS}회 평균 ± 표준편차")
         with st.container(horizontal=True, gap="small"):
             st.metric("트램 환승 성공", f"{m['환승성공률']:.0%}", delta=f"±{sd['환승성공률']:.0%}", delta_color="off",
                       help=f"DRT 로 환승역에 가서 계획한 트램(또는 앞차)을 탄 승객 비율. 95% 신뢰구간 ±{res['ci_success']:.1%}")
@@ -151,11 +151,11 @@ def run():
             st.metric("정류장→트램 출발", f"{m['트램까지_분']:.1f}분", delta=f"±{sd['트램까지_분']:.1f}", delta_color="off",
                       help="정류장 도착부터 트램이 출발할 때까지")
             st.metric("트램 놓친 운행", f"{m['트램놓친_운행']:.1f}/{m['운행']:.0f}회", delta=f"±{sd['트램놓친_운행']:.1f}", delta_color="off")
-        st.caption(f"승객 {m['승객']:.0f}명 (수송 {m['수송']:.0f}, 못 탄 승객 {m['미수송']:.0f}) · 만차로 한 번 이상 못 탄 승객 "
+        note(f"승객 {m['승객']:.0f}명 (수송 {m['수송']:.0f}, 못 탄 승객 {m['미수송']:.0f}) · 만차로 한 번 이상 못 탄 승객 "
                    f"{m['만차로_놓침']:.0f}명 · 평균 재차 {m['평균재차']:.1f}명 / 정원 11. 노선별 결과는 지도 아래 표.")
 
         # 30회 반복 분포 (반복마다 결과가 얼마나 흔들리는지)
-        st.markdown("**30회 반복 분포**")
+        section("30회 반복 분포", "반복마다 결과가 흔들리는 정도")
         pr = res["per_rep"].reset_index(names="회차")
         pr["회차"] += 1
         base = alt.Chart(pr, height=110)
@@ -164,24 +164,23 @@ def run():
             y=alt.Y("count():Q", title="회"), tooltip=[alt.Tooltip("count():Q", title="회")])
         c_w = base.mark_bar(color="#17334C").encode(
             x=alt.X("평균대기_분:Q", bin=alt.Bin(maxbins=12), title="평균 대기(분)"), y=alt.Y("count():Q", title=None))
-        st.altair_chart(alt.hconcat(c_ok, c_w).configure_view(stroke=None), width="stretch")
+        chart(alt.hconcat(c_ok, c_w))
 
         # 시나리오 비교: 실행한 조건을 쌓아 비교
         hist = st.session_state.setdefault("sim_history", {})
         label = f"{args[0][:2]}·실제 {args[1][:2]}·계획 {args[2][:2]}·여유 {args[3]:g}·{args[4]}대·{args[7]:g}" + (" ·스마트카드" if args[6] == "스마트카드" else "")
         hist[label] = dict(조건=label, 환승성공=m["환승성공률"], 대기_분=round(m["평균대기_분"], 1),
                            트램까지_분=round(m["트램까지_분"], 1), 놓친운행=round(m["트램놓친_운행"], 1))
-        c5, c6 = st.columns([3, 1], vertical_alignment="center")
-        c5.markdown("**시나리오 비교**")
-        if c6.button("지우기", type="tertiary", icon=":material/delete:", key="sim_clear"):
+        section("시나리오 비교", "실행한 조건이 쌓임")
+        if st.button("지우기", type="tertiary", icon=":material/delete:", key="sim_clear"):
             st.session_state.sim_history = {}
             st.rerun()
         hdf = pd.DataFrame(hist.values())
         hdf["번호"] = [f"S{i + 1}" for i in range(len(hdf))]
-        st.altair_chart(alt.Chart(hdf, height=max(60, 24 * len(hdf))).mark_bar(color="#337EAF").encode(
+        chart(alt.Chart(hdf, height=max(60, 24 * len(hdf))).mark_bar(color="#337EAF").encode(
             y=alt.Y("번호:N", sort=None, title=None), x=alt.X("환승성공:Q", title="트램 환승 성공률", axis=alt.Axis(format="%"),
                                                            scale=alt.Scale(domain=[0, 1])),
-            tooltip=["조건", alt.Tooltip("환승성공:Q", format=".0%"), "대기_분", "놓친운행"]), width="stretch")
+            tooltip=["조건", alt.Tooltip("환승성공:Q", format=".0%"), "대기_분", "놓친운행"]))
         st.dataframe(hdf[["번호", "조건", "환승성공", "대기_분", "트램까지_분", "놓친운행"]], hide_index=True, height=min(36 + 35 * len(hist), 220),
                      column_config={"환승성공": st.column_config.ProgressColumn("환승 성공", min_value=0, max_value=1, format="percent"),
                                     "대기_분": st.column_config.NumberColumn("대기(분)"),

@@ -8,10 +8,11 @@ import time
 import streamlit as st
 
 import agent
+from views import common
 
 TOOL_LABEL = {"list_places": "장소 목록 조회", "compare_trip": "경로 비교", "route_speed": "노선 도로 속도 조회",
               "transfer_check": "환승 가능 여부 판단", "tram_departures": "트램 시간표 조회", "tram_access": "트램 접근성 조회",
-              "bus_demand": "버스 수요·필요 차량 조회", "batch_compare": "전체 출발지 비교"}
+              "bus_demand": "교통카드 수요·필요 차량 조회", "batch_compare": "전체 출발지 비교"}
 SUGGESTIONS = {
     ":blue[:material/train:] 혼잡 1.5면 역사공원역 환승?":
         "평일 오전 8시, 혼잡 가중치가 1.5로 높아지면 위례역사공원역 트램 환승에 차질이 생기나? 생기면 DRT 출발시간을 어떻게 조정해야 해?",
@@ -34,6 +35,7 @@ def _trace(trace):
 @st.fragment
 def render(height: int = 640):
     cfg = agent.settings()
+    common.header("AI 에이전트", "웹의 분석 결과를 도구로 조회해 답합니다. 숫자는 계산 결과에서만 가져옵니다.")
     if not cfg["ready"]:
         st.warning("AI API 키가 없습니다. 프로젝트 폴더 .env 에 아래 한 줄을 넣고 웹을 다시 실행하세요.", icon=":material/key:")
         st.code("OPENAI_API_KEY=발급받은_API키", language="bash")
@@ -41,7 +43,7 @@ def render(height: int = 640):
 
     msgs = st.session_state.setdefault("agent_messages", [])
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.caption(f"{cfg['provider']} {cfg['model']} · 숫자는 웹 계산 결과로만 답함")
+        st.caption(f"모델 {cfg['provider']} {cfg['model']}")
         if msgs and st.button("지우기", icon=":material/delete:", type="tertiary", key="ag_clear"):
             st.session_state.agent_messages = []
             st.rerun(scope="fragment")

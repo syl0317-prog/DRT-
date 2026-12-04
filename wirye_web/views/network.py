@@ -1,13 +1,14 @@
 """교통망 모드: 버스·DRT 정류장 레이어, 지도에서 누른 곳의 시간표·연결 정보."""
 from datetime import time as dtime
 
+import altair as alt
 import folium
 import pandas as pd
 import streamlit as st
 
 import router
 import webdata as w
-from views.common import DRT_COLORS, TRAM, dist_m, scroll_panel, tram_points
+from views.common import DRT_COLORS, DRT_HEX, TRAM, chart, dist_m, header, legend, metrics, note, scroll_panel, section, table, tram_points
 
 CLICK_TOL_M = 35
 LAYERS = ["DRT 정류장", "버스 정류장", "버스 노선"]
@@ -96,63 +97,62 @@ def key_results() -> dict:
 def _overview():
     rs = w.route_summary()
     drt = router.drt_legs()
-    st.markdown("##### 위례선 트램 + DRT 연계 분석")
-    st.caption("트램역까지 걷기 먼 곳에 DRT를 붙이면 통행시간과 환승이 어떻게 달라지는지 보는 웹입니다. "
-               "위쪽 버튼으로 주제를 바꾸면 지도와 이 패널이 함께 바뀝니다.")
+    header("위례선 트램 + DRT 연계 분석",
+           "트램역까지 걷기 먼 곳에 DRT를 붙이면 통행시간과 환승이 어떻게 달라지는지 분석합니다. 위쪽 버튼으로 주제를 바꾸면 지도와 이 패널이 함께 바뀝니다.")
     k = key_results()
-    lines = []
+    section("핵심 결과", "결과 파일에서 계산")
+    rows = []
     if "rq1" in k:
-        lines.append(f":material/directions_walk: <b>트램 사각지대</b> · 하남 위례동 주민 <b>{k['rq1'][0]:.1%}</b>가 트램역 1km 밖 "
-                     f"(위례 전체 {k['rq1'][1]:.1%}가 700m 밖)")
-    if "rq3" in k:
-        lines.append(f":material/speed: <b>환승 여유</b> · 막히는 날 DRT {k['rq3'][1]}개 노선 중 <b>{k['rq3'][0]}개</b>는 "
-                     f"기본 여유 3분으로 부족 (최대 {k['rq3'][2]:.1f}분 더 필요)")
+        rows.append(("RQ1", f"트램 사각지대 · 하남 위례동 주민 <em>{k['rq1'][0]:.1%}</em>가 트램역 1km 밖 (위례 전체 {k['rq1'][1]:.1%}가 700m 밖)"))
     if "rq2" in k:
-        lines.append(f":material/route: <b>통행시간</b> · 복정역 출근, 출발지 {k['rq2'][1]}곳 중 <b>{k['rq2'][0]}곳</b>이 "
-                     f"DRT로 빨라짐 (최대 {k['rq2'][2]:.1f}분)")
-    if lines:
-        with st.container(border=True):
-            for line in lines:
-                st.markdown(line, unsafe_allow_html=True)
-    with st.container(horizontal=True):
-        st.metric("위례 경유 노선", f"{int((rs['위례정류장'] > 0).sum())}개", border=True)
-        st.metric("위례 안 정류장", f"{len(w.wirye_stop_ids())}곳", border=True)
-    with st.container(horizontal=True):
-        st.metric("트램 하루 운행", f"{int(rs.loc[rs.route_id == 'TRAM_WIRYE_MAIN', '하루운행'].iat[0])}편", border=True)
-        st.metric("DRT 노선·정류장", f"{drt['route_id'].nunique()}개 · {len(drt)}곳", border=True)
-    st.info("지도에서 **트램역**, **DRT 정류장**, **버스 정류장**을 누르면 시간표와 연결 정보가 여기에 나옵니다.",
-            icon=":material/touch_app:")
-    st.caption("DRT: :red[R01]→위례별역 · :orange[R02]→위례역사공원역 · :green[R03]·:blue[R04]→복정역")
+        rows.append(("RQ2", f"통행시간 · 복정역 출근, 출발지 {k['rq2'][1]}곳 중 <em>{k['rq2'][0]}곳</em>이 DRT로 빨라짐 (최대 {k['rq2'][2]:.1f}분)"))
+    if "rq3" in k:
+        rows.append(("RQ3", f"환승 여유 · 막히는 날 DRT {k['rq3'][1]}개 노선 중 <em>{k['rq3'][0]}개</em>는 기본 여유 3분으로 부족 (최대 {k['rq3'][2]:.1f}분 더 필요)"))
+    if rows:
+        st.html("".join(f'<div class="wy-rq"><b class="t">{t}</b><span>{x}</span></div>' for t, x in rows))
+    section("교통망 현황")
+    metrics([("위례 경유 노선", f"{int((rs['위례정류장'] > 0).sum())}개"), ("위례 안 정류장", f"{len(w.wirye_stop_ids())}곳"),
+             ("트램 하루 운행", f"{int(rs.loc[rs.route_id == 'TRAM_WIRYE_MAIN', '하루운행'].iat[0])}편", "가정 시간표"),
+             ("DRT 노선·정류장", f"{drt['route_id'].nunique()}개 · {len(drt)}곳", "후보 위치")])
+    section("DRT 노선")
+    dests = drt.groupby("route_id")["destination_name"].first()
+    legend([(c, f"{rid} → {dests.get(rid, '')}") for rid, c in DRT_HEX.items()], shape="ln")
+    note("지도에서 트램역 · DRT 정류장 · 버스 정류장을 누르면 시간표와 연결 정보가 이 패널에 나옵니다.")
+
+
+def _back():
+    if st.button("개요로 돌아가기", icon=":material/arrow_back:", type="tertiary", key="net_clear"):
+        st.session_state.net_selected = None
+        st.rerun()
 
 
 def _tram(stop_id, name, t0):
     dep = w.stop_departures(stop_id)
     dep = dep[dep["route_id"].isin(TRAM)]
-    st.subheader(f":material/tram: {name}", anchor=False)
-    st.caption(f"트램 하루 출발 {len(dep)}회 (가정 시간표)")
+    header(f"트램 · {name}", f"하루 출발 {len(dep)}회 (가정 시간표)")
+    section("이후 60분 출발", f"기준 {w.hhmm(t0)}")
     nxt = _upcoming(dep, t0)
-    for head, g in nxt.groupby("행선지"):
-        st.markdown(f"**{head} 방면** · " + "  ".join(g["출발"].head(6)))
     if nxt.empty:
         st.caption("이후 60분 안에 출발하는 트램이 없습니다.")
+    else:
+        table(pd.DataFrame([dict(방면=f"{h} 방면", 출발="  ".join(g["출발"].head(6))) for h, g in nxt.groupby("행선지")]))
     feeders = router.drt_legs().query("tram_stop == @stop_id")
     if len(feeders):
-        st.markdown("**이 역으로 환승하는 DRT**")
-        st.dataframe(feeders[["route_id", "stop_name", "ride_min"]].rename(
-            columns={"route_id": "노선", "stop_name": "승차 정류장", "ride_min": "차내(분, 모형)"}),
-            hide_index=True, column_config={"차내(분, 모형)": st.column_config.NumberColumn(format="%.1f")})
-    hourly = dep.assign(시=(dep["dep"] // 3600).astype(int)).groupby("시").size().rename("출발 수")
-    st.bar_chart(hourly, height=160, x_label="시", y_label="출발 수")
+        section("이 역으로 환승하는 DRT", "차내시간은 모형값")
+        table(feeders[["route_id", "stop_name", "ride_min"]].rename(columns={"route_id": "노선", "stop_name": "승차 정류장", "ride_min": "차내(분)"}),
+              fmt={"차내(분)": ".1f"})
+    section("시간대별 출발 수")
+    hourly = dep.assign(시=(dep["dep"] // 3600).astype(int)).groupby("시").size().rename("출발").reset_index()
+    chart(alt.Chart(hourly).mark_bar(color="#7b2d8e").encode(x=alt.X("시:O", title="시"), y=alt.Y("출발:Q", title=None)), height=130)
 
 
 def _drt(stop_id, t0):
     drt = router.drt_legs()
     r = drt[drt["stop_id"] == stop_id].iloc[0]
-    st.subheader(f":material/airport_shuttle: {r.stop_name}", anchor=False)
-    st.caption(f"DRT {r.route_id} · 환승역 {r.destination_name}")
+    header(f"DRT {r.route_id} · {r.stop_name}", f"환승역 {r.destination_name}")
     rides = {label: r.ride_min * router.speed_factor(r.route_id, t0, label)[1] for label in router.SPEED_SCENARIOS}
-    st.dataframe(pd.DataFrame([dict(도로상황=k, 차내시간_분=round(v, 1)) for k, v in rides.items()]), hide_index=True,
-                 column_config={"차내시간_분": st.column_config.NumberColumn("차내시간(분)", format="%.1f")})
+    section("도로 상황별 차내시간", f"기준 {w.hhmm(t0)}")
+    table(pd.DataFrame([dict(도로상황=k, 차내시간=f"{v:.1f}분") for k, v in rides.items()]))
     road = st.segmented_control("도로 상황", list(rides), default="보통 날 (중앙값)", key="net_drt_road") or "보통 날 (중앙값)"
     arrive = t0 + rides[road] * 60
     trams = w.stop_departures(r.tram_stop)
@@ -160,20 +160,18 @@ def _drt(stop_id, t0):
     station = r.destination_name.removesuffix("역")
     trams = trams[trams["route_id"].isin(TRAM) & (trams["dep"] >= arrive)
                   & ~trams["행선지"].str.removesuffix("역").eq(station)].head(6)
-    st.markdown(f"**{w.hhmm(t0)}에 타면 {r.destination_name} {w.hhmm(arrive)} 도착 → 탈 수 있는 트램**")
+    section("탈 수 있는 트램", f"{w.hhmm(t0)} 승차 → {r.destination_name} {w.hhmm(arrive)} 도착")
     trams = trams.assign(기다림=((trams["dep"] - arrive) / 60).round(1))
-    st.dataframe(trams[["출발", "행선지", "기다림"]], hide_index=True,
-                 column_config={"기다림": st.column_config.NumberColumn("기다림(분)", format="%.1f")})
-    st.caption("정류장 좌표는 캡스톤 노선 설계의 후보 위치(현장 확인 필요)입니다.")
+    table(trams[["출발", "행선지", "기다림"]].rename(columns={"기다림": "기다림(분)"}), fmt={"기다림(분)": ".1f"})
+    note("정류장 좌표는 캡스톤 노선 설계의 후보 위치(현장 확인 필요)입니다.")
 
 
 def _bus(stop_id, name, t0):
     dep = w.stop_departures(stop_id)
-    st.subheader(f":material/directions_bus: {name}", anchor=False)
     routes = dep.groupby("노선").size().sort_values(ascending=False)
-    st.caption(f"{len(routes)}개 노선 · 하루 출발 {len(dep)}회")
-    st.markdown(" ".join(f"`{n}`" for n in routes.index))
-    st.markdown("**이후 60분 출발**")
+    header(f"버스 정류장 · {name}", f"{len(routes)}개 노선 · 하루 출발 {len(dep)}회 (GTFS 2024)")
+    st.html('<div class="wy-leg">' + "".join(f'<span style="border:1px solid #C9CED5;padding:0 5px">{n}</span>' for n in routes.index) + "</div>")
+    section("이후 60분 출발", f"기준 {w.hhmm(t0)}")
     st.dataframe(_upcoming(dep, t0)[["출발", "노선", "행선지"]], hide_index=True, height=300)
 
 
@@ -185,7 +183,10 @@ def run():
         if not sel:
             _overview()
             return [fg]
-        t = st.time_input("기준 시각", dtime(8, 0), step=600, key="net_time")
+        c1, c2 = st.columns([1, 1], vertical_alignment="bottom")
+        with c1:
+            _back()
+        t = c2.time_input("기준 시각", dtime(8, 0), step=600, key="net_time", label_visibility="collapsed")
         t0 = t.hour * 3600 + t.minute * 60
         _, _, kind, sid, name = sel
         if kind == "tram":
@@ -194,7 +195,4 @@ def run():
             _drt(sid, t0)
         else:
             _bus(sid, name, t0)
-        if st.button("선택 해제", icon=":material/close:", type="tertiary", key="net_clear"):
-            st.session_state.net_selected = None
-            st.rerun()
     return [fg]

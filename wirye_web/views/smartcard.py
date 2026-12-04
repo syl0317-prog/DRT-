@@ -2,10 +2,11 @@
 이용 조건상 외부 공유 금지 자료라 원본이 있는 사람만 보입니다."""
 import altair as alt
 import folium
+import pandas as pd
 import streamlit as st
 
 import webdata as w
-from views.common import scroll_panel
+from views.common import DRT_HEX, chart, header, legend, metrics, note, scroll_panel, section, table
 
 DONG_COLORS = {"장지동": "#1f77b4", "거여동": "#2ca02c", "창곡동": "#d62728", "학암동": "#9467bd", "복정동": "#8c564b"}
 
@@ -14,52 +15,53 @@ def run():
     try:
         sc = w.load_smartcard()
     except w.MissingData as exc:
+        header("교통카드 이용", "교통카드(TCD) 위례 내부 통행 분석")
+        section("자료 없음")
         st.info(str(exc), icon=":material/lock:")
         return []
     s, hourly, stops, drt, fleet = sc["summary"], sc["hourly"], sc["stops"], sc["drt"], sc["fleet"]
 
     with scroll_panel():
         has_subway = "subway_trip_share" in s
-        st.caption("교통카드(TCD) 2024-05-20~24 평일 평균, 위례 4개 동 안 " + ("버스·지하철 통행(지하철역 거여·장지·복정·남위례 포함)" if has_subway else "버스 통행. 지하철 통행 없음")
-                   + ". 위례 밖 통행 없음. 외부 공유 금지.")
-        with st.container(horizontal=True):
-            st.metric("평일 하루 통행", f"{s['trips_per_weekday']:,}건", border=True)
-            if has_subway:
-                st.metric("지하철 포함 통행", f"{s['subway_trip_share']:.0%}", border=True)
-            st.metric("트램역 300m 도착", f"{s['tram_area_share']:.0%}", border=True)
-        with st.container(horizontal=True):
-            st.metric("출근 07~09시", f"{s['am_peak_share']:.0%}", border=True)
-            st.metric("교통약자", f"{s['weak_user_share']:.0%}", border=True)
+        header("교통카드 이용", "교통카드(TCD) 2024-05-20~24 평일 평균, 위례 4개 동 안 " +
+               ("버스·지하철 통행 (지하철역 거여·장지·복정·남위례 포함)." if has_subway else "버스 통행 (지하철 통행 없음).") +
+               " 위례 밖으로 나가거나 들어오는 통행은 없음.")
+        st.html('<div class="wy-note" style="border:0;margin:0;color:#B5453A">외부 공유 금지 자료 · 이 화면과 수치를 밖으로 옮기지 마세요</div>')
+        section("평일 통행")
+        items = [("평일 하루 통행", f"{s['trips_per_weekday']:,}건")]
+        if has_subway:
+            items.append(("지하철 포함 통행", f"{s['subway_trip_share']:.0%}"))
+        items += [("트램역 300m 도착", f"{s['tram_area_share']:.0%}"), ("출근 07~09시", f"{s['am_peak_share']:.0%}"),
+                  ("교통약자", f"{s['weak_user_share']:.0%}", "경로·장애인·어린이")]
+        metrics(items, per_row=3 if len(items) == 5 else 2)
 
-        st.markdown("**시간대별 평일 통행**")
+        section("시간대별 평일 통행", "첫 승차 시각 기준")
         h = hourly[hourly["시"].between(4, 23)].melt("시", var_name="구분", value_name="통행 수")
-        st.altair_chart(alt.Chart(h, height=200).mark_bar().encode(
-            x=alt.X("시:O", title="첫 승차 시각"), y=alt.Y("통행 수:Q", title=None, stack=None),
-            color=alt.Color("구분:N", legend=alt.Legend(orient="bottom", title=None)), opacity=alt.value(0.85)))
+        chart(alt.Chart(h).mark_bar().encode(
+            x=alt.X("시:O", title=None), y=alt.Y("통행 수:Q", title=None, stack=None),
+            color=alt.Color("구분:N", scale=alt.Scale(range=["#337EAF", "#D9822B", "#17334C"])), opacity=alt.value(0.8)), height=170)
 
-        st.markdown("**DRT 잠재 수요 (정류장 근처 → 트램역 근처 통행)**")
-        st.altair_chart(alt.Chart(drt[drt["시"].between(5, 23)], height=200).mark_line(point=True).encode(
-            x=alt.X("시:O", title="시"), y=alt.Y("트램역행_잠재수요:Q", title="시간당 통행"),
-            color=alt.Color("route_id:N", legend=alt.Legend(orient="bottom", title=None))))
+        section("DRT 잠재 수요", "정류장 근처 출발 → 트램역 근처 도착")
+        chart(alt.Chart(drt[drt["시"].between(5, 23)]).mark_line(point=True).encode(
+            x=alt.X("시:O", title=None), y=alt.Y("트램역행_잠재수요:Q", title="시간당 통행"),
+            color=alt.Color("route_id:N", scale=alt.Scale(domain=list(DRT_HEX), range=list(DRT_HEX.values())))), height=170)
 
+        section("필요 차량", f"정원 {s['assumptions']['capacity']}인승 · 왕복 = 보통 날 차내 × 2 + 회차 {s['assumptions']['turnaround_min']:g}분")
         share = st.segmented_control("DRT 전환율", sorted(fleet["전환율"].unique()), default=0.3,
-                                     format_func=lambda x: f"{x:.0%}", key="sc_share")
-        st.dataframe(fleet[fleet["전환율"] == (share or 0.3)].drop(columns=["전환율"]), hide_index=True, column_config={
-            "첨두1시간_잠재수요": st.column_config.NumberColumn("첨두 잠재", format="%.0f"),
-            "DRT_수요": st.column_config.NumberColumn("DRT 수요/시", format="%.1f"),
-            "왕복_분": st.column_config.NumberColumn("왕복(분)", format="%.1f"),
-            "차량1대_시간당수송": st.column_config.NumberColumn("1대 수송/시", format="%.0f"),
-            "필요차량": st.column_config.NumberColumn("필요 차량")})
-        st.caption(f"정원 {s['assumptions']['capacity']}인승, 왕복 = 보통 날 차내 × 2 + 회차 {s['assumptions']['turnaround_min']:g}분. "
-                   "지도 원 크기 = 승차+하차 (하루 5건 미만 정류장 제외)")
+                                     format_func=lambda x: f"전환율 {x:.0%}", key="sc_share", label_visibility="collapsed")
+        fl = fleet[fleet["전환율"] == (share or 0.3)].drop(columns=["전환율"])
+        table(fl.rename(columns={"route_id": "노선", "첨두1시간_잠재수요": "첨두 잠재", "DRT_수요": "DRT 수요/시", "왕복_분": "왕복(분)",
+                                 "차량1대_시간당수송": "1대 수송/시", "필요차량": "필요 차량"}),
+              fmt={"첨두 잠재": ".0f", "DRT 수요/시": ".1f", "왕복(분)": ".1f", "1대 수송/시": ".0f"})
 
         if has_subway and s.get("subway_od_per_weekday"):
             with st.expander("위례 안 지하철 역간 이동 (평일 하루)", icon=":material/subway:"):
                 od = sorted(((k, v) for k, v in s["subway_od_per_weekday"].items() if k.split("→")[0] != k.split("→")[1]),
                             key=lambda kv: -kv[1])
-                st.dataframe([dict(구간=k, 통행=v) for k, v in od], hide_index=True,
-                             column_config={"통행": st.column_config.NumberColumn(format="%.0f")})
+                table(pd.DataFrame([dict(구간=k, 통행=v) for k, v in od]), fmt={"통행": ".0f"})
                 st.caption("장지↔거여는 직선 2~3km지만 지하철로는 약 5km를 돌아감 (경로우대 무료 이용이 많음)")
+        legend([(c, d) for d, c in DONG_COLORS.items()] + [("#555", "지하철역(네모)")], shape="dot")
+        note("지도 원 크기 = 승차+하차 (하루 5건 미만 정류장 제외)")
 
     fg = folium.FeatureGroup(name="승하차")
     for x in stops.itertuples():

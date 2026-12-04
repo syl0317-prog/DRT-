@@ -92,3 +92,62 @@ def kind_badges(kinds: list[tuple[str, str]]) -> str:
         out.append(f'<span class="wy-kind" style="background:{bg};color:{fg if bg == "#fff" else "#fff"};border-color:{border}">{k}</span>'
                    f'<span class="wy-kind-text">{text}</span>')
     return '<div class="wy-kinds">' + "".join(out) + "</div>"
+
+
+# ── 패널 공통 규격 ─────────────────────────────────────────────
+# 모든 모드 패널은 header → (조건) → section 순서, 지표는 metrics(), 작은 요약표는 table(), 그래프는 chart() 로 통일.
+def header(title: str, desc: str | None = None):
+    """패널 제목 + 한 줄 설명."""
+    st.html(f'<div class="wy-h">{title}</div>' + (f'<div class="wy-desc">{desc}</div>' if desc else ""))
+
+
+def section(title: str, note: str | None = None):
+    """패널 안 구역 머리. note 는 오른쪽 회색 보조 설명."""
+    st.html(f'<div class="wy-sec"><span>{title}</span>' + (f"<small>{note}</small>" if note else "") + "</div>")
+
+
+def legend(items: list[tuple[str, str]], shape: str = "sq"):
+    """색 칩 범례: [(색, 이름), ...]. shape = sq(사각) / ln(선) / dot(원)."""
+    chip = {"sq": "width:10px;height:10px", "ln": "width:16px;height:3px", "dot": "width:9px;height:9px;border-radius:50%"}[shape]
+    st.html('<div class="wy-leg">' + "".join(
+        f'<span><i style="background:{c};{chip}"></i>{t}</span>' for c, t in items) + "</div>")
+
+
+def metrics(items: list[tuple], per_row: int = 2):
+    """지표 묶음: [(라벨, 값, 보조문구|None, 도움말|None), ...] 를 한 줄 per_row 개로."""
+    for i in range(0, len(items), per_row):
+        with st.container(horizontal=True, gap="small"):
+            for it in items[i:i + per_row]:
+                label, value, sub, help_ = (list(it) + [None, None])[:4]
+                st.metric(label, value, delta=sub, delta_color="off", help=help_)
+
+
+def table(df, fmt: dict | None = None, height: int | None = None):
+    """작은 요약표 (HTML, 시뮬레이션 결과표와 같은 모양). 큰 표는 st.dataframe 을 그대로 씀."""
+    fmt = fmt or {}
+    head = "".join(f"<th>{c}</th>" for c in df.columns)
+    rows = []
+    for r in df.itertuples(index=False):
+        cells = []
+        for c, v in zip(df.columns, r):
+            f = fmt.get(c)
+            cells.append(f"<td>{f(v) if callable(f) else (format(v, f) if f else v)}</td>")
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    style = f' style="max-height:{height}px;overflow-y:auto"' if height else ""
+    st.html(f'<div class="wy-tbl"{style}><table><tr>{head}</tr>{"".join(rows)}</table></div>')
+
+
+def chart(c, height: int | None = None):
+    """Altair 그래프 공통 스타일: 테두리 없음, 작은 축 글씨, 범례 아래."""
+    if height:
+        c = c.properties(height=height)
+    c = (c.configure_view(stroke=None)
+          .configure_axis(labelFontSize=10.5, titleFontSize=11, titleColor="#5b6773", labelColor="#5b6773",
+                          gridColor="#E9ECF0", domainColor="#C9CED5", tickColor="#C9CED5")
+          .configure_legend(orient="bottom", title=None, labelFontSize=10.5, symbolSize=60))
+    st.altair_chart(c, width="stretch")
+
+
+def note(text: str):
+    """패널 맨 아래 작은 주석 (자료 한계·좌표 검증 등)."""
+    st.html(f'<div class="wy-note">{text}</div>')

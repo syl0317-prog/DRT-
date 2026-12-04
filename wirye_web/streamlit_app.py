@@ -33,7 +33,7 @@ iframe[title="streamlit_folium.st_folium"]{height:calc(100vh - var(--wy-top)) !i
 .st-key-right_col{background:#fff;border:1px solid #D3D8DE;padding:6px 10px 6px 10px;height:calc(100vh - var(--wy-top)) !important;
   flex:0 0 auto !important;overflow:hidden}
 .st-key-right_col > div:has(> .st-key-side_panel),.st-key-side_panel{flex:1 1 0 !important;min-height:0 !important;height:auto !important}
-div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:calc(100vh - var(--wy-top) - 150px) !important}
+div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:calc(100vh - var(--wy-top) - 205px) !important}
 /* 카드·그림자 제거, 각진 지표 */
 [data-testid="stMetric"]{background:#F5F6F8;padding:5px 8px !important;border-radius:0 !important;box-shadow:none !important}
 [data-testid="stMetricLabel"] p{font-size:11.5px;color:#5b6773}
@@ -43,6 +43,24 @@ div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:c
 .wy-kinds{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:center;margin:0 0 2px 0;font-size:11.5px}
 .wy-kind{border:1px solid;padding:0 5px;font-weight:700;font-size:10.5px;line-height:16px}
 .wy-kind-text{color:#5b6773;margin-left:-4px}
+/* 패널 공통 규격 */
+.wy-h{font-size:15px;font-weight:700;color:#17334C;margin:2px 0 0}
+.wy-desc{font-size:12px;color:#5b6773;line-height:1.5;margin-top:2px}
+.wy-sec{display:flex;align-items:baseline;gap:8px;border-bottom:1px solid #17334C;padding:2px 0 3px;margin-top:6px}
+.wy-sec span{font-size:12.5px;font-weight:700;color:#17334C}
+.wy-sec small{font-size:11px;color:#7f8a96;margin-left:auto;text-align:right}
+.wy-leg{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11.5px;color:#3d4853}
+.wy-leg i{display:inline-block;vertical-align:middle;margin-right:5px}
+.wy-tbl table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+.wy-tbl th{background:#17334C;color:#fff;font-weight:600;padding:3px 7px;text-align:right;font-size:11px;white-space:nowrap}
+.wy-tbl td{padding:3px 7px;border-bottom:1px solid #E9ECF0;text-align:right}
+.wy-tbl th:first-child,.wy-tbl td:first-child{text-align:left}
+.wy-note{font-size:11px;color:#7f8a96;line-height:1.5;border-top:1px solid #E9ECF0;padding-top:4px;margin-top:4px}
+.wy-rq{display:grid;grid-template-columns:42px 1fr;gap:2px 8px;font-size:12.5px;line-height:1.5;padding:5px 0;border-bottom:1px solid #E9ECF0}
+.wy-rq b.t{color:#fff;background:#337EAF;font-size:10.5px;text-align:center;height:17px;line-height:17px;margin-top:2px}
+.wy-rq em{font-style:normal;font-weight:700;color:#17334C}
+[data-testid="stMetricDelta"]{font-size:11px}
+[data-testid="stMetricDelta"] svg{display:none}
 .wy-foot{font-size:10.5px;color:#7f8a96;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>""")
 
