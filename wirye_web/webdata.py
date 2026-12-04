@@ -212,6 +212,21 @@ def load_speed() -> dict:
 
 
 @st.cache_data
+def load_smartcard() -> dict:
+    """위례 스마트카드 평일 버스 통행 집계 (build_smartcard_demand.py). 이용 조건상 git 에 없음."""
+    d = PROC / "smartcard_wirye"
+    how = ("이 자료는 외부 공개가 금지되어 저장소에 없습니다. 조교님께 받은 원본을 `data/raw/smartcard/` 에 두고 "
+           "`scripts/build_smartcard_demand.py` 를 실행하세요.")
+    return dict(
+        hourly=pd.read_csv(require(d / "hourly.csv", how), encoding="utf-8-sig"),
+        stops=pd.read_csv(require(d / "stops.csv", how), encoding="utf-8-sig", dtype={"stop_id": str}),
+        drt=pd.read_csv(require(d / "drt_demand.csv", how), encoding="utf-8-sig"),
+        fleet=pd.read_csv(require(d / "fleet.csv", how), encoding="utf-8-sig"),
+        summary=json.loads(require(d / "summary.json", how).read_text(encoding="utf-8")),
+    )
+
+
+@st.cache_data
 def load_od() -> dict:
     how = "`scripts/extract_wirye_od.py` 를 실행하세요."
     return dict(

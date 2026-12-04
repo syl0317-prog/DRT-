@@ -23,6 +23,8 @@ rows = [
      "scripts/extract_wirye_od.py", "집계 기간 미확인 → 비중만 사용"),
     ("도로 주행속도 (지역)", "data/processed/viewt_speed/", "VIEW-T(KTDB) 백분위 주행속도 2025-12 평일 (팀원 수집)",
      "scripts/build_viewt_speed_factors.py", "성남 위례동 시군도, 07·08·17·18시"),
+    ("위례 스마트카드 (버스 통행)", "data/processed/smartcard_wirye/", "수도권 교통카드 TCD 2024-05-20~26 (조교 정제)",
+     "scripts/build_smartcard_demand.py", "외부 공개 금지 → 원본·집계 모두 git 밖. 평일 5일 평균"),
     ("노선별 도로 속도", "data/processed/route_speed/",
      "CAMUS-LAB data-road_network_eta (OSM + KTDB 2024 시간대 속도, CC BY-NC 4.0) + VIEW-T",
      "scripts/build_route_road_speeds.py", "도로망 원본(경기·서울 그래프)은 git 밖. 노선 10m 조각을 도로 링크에 매칭"),

@@ -19,6 +19,7 @@ page = st.navigation(
             st.Page("app_pages/journey.py", title="경로 비교", icon=":material/route:"),
             st.Page("app_pages/speed.py", title="도로 속도", icon=":material/speed:"),
             st.Page("app_pages/demand.py", title="통행 수요", icon=":material/groups:"),
+            st.Page("app_pages/smartcard.py", title="버스 이용 (스마트카드)", icon=":material/credit_card:"),
         ],
         "정보": [
             st.Page("app_pages/sources.py", title="데이터 출처", icon=":material/info:"),
