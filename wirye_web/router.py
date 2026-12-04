@@ -268,20 +268,41 @@ def transit(origin, dest, t0: int, scenario="현행"):
     return describe(net, origin, dest, t0, access, legs, best, egr[best], scenario=scenario)
 
 
+DRT_LEGS_SNAPSHOT = w.PROC / "drt_legs_snapshot.csv"
+DRT_LEG_COLS = ["route_id", "stop_id", "stop_name", "latitude", "longitude", "destination_id", "destination_name",
+                "road_min", "dwell_min", "ride_min", "method", "source"]
+
+
+def drt_legs_live() -> pd.DataFrame:
+    """캡스톤 웹 설정(sewook31, data/derived/new_route_settings 등 git 제외)에서 R01~R04 를 바로 읽음."""
+    sys.path.insert(0, str(w.PROJECT / "sewook31"))
+    from modules.punctuality_routes import route_legs
+    legs, _ = route_legs(allow_network=False)
+    d = pd.DataFrame(legs)
+    if d.empty or "ride_min" not in d:
+        return pd.DataFrame(columns=DRT_LEG_COLS)
+    return d[d["ride_min"].notna() & d["latitude"].notna()][DRT_LEG_COLS].reset_index(drop=True)
+
+
 @st.cache_data(show_spinner=False)
 def drt_legs() -> pd.DataFrame:
-    """캡스톤 운영 노선(R01~R04)의 DRT 승차 정류장 → 트램 환승역 차내시간."""
-    sys.path.insert(0, str(w.PROJECT / "sewook31"))
-    try:
-        from modules.punctuality_routes import route_legs
-        legs, _ = route_legs(allow_network=False)
-    except Exception as exc:  # noqa: BLE001 - 캡스톤 모듈이 없어도 현행 경로는 보여 줍니다
-        st.warning(f"DRT 노선 정보를 읽지 못했습니다: {exc}")
-        return pd.DataFrame()
-    d = pd.DataFrame(legs)
-    d = d[d["ride_min"].notna() & d["latitude"].notna()]
+    """R01~R04 DRT 승차 정류장 → 트램 환승역 차내시간.
+
+    팀원 모두 같은 값을 쓰도록 git 에 있는 스냅샷(data/processed/drt_legs_snapshot.csv)을 먼저 읽습니다.
+    캡스톤 웹에서 노선을 바꿨다면 `python wirye_web/router.py --snapshot` 으로 스냅샷을 다시 만드세요.
+    """
+    if DRT_LEGS_SNAPSHOT.exists():
+        d = pd.read_csv(DRT_LEGS_SNAPSHOT, encoding="utf-8-sig", dtype={"stop_id": str})
+    else:
+        try:
+            d = drt_legs_live()
+        except Exception as exc:  # noqa: BLE001 - 캡스톤 모듈이 없어도 현행 경로는 보여 줍니다
+            st.warning(f"DRT 노선 정보를 읽지 못했습니다: {exc}")
+            d = pd.DataFrame(columns=DRT_LEG_COLS)
+    d = d.copy()
     d["tram_stop"] = d["destination_id"].map(TRANSFER_STATION_STOP)
     return d[["route_id", "stop_id", "stop_name", "latitude", "longitude", "destination_name", "ride_min", "tram_stop"]].reset_index(drop=True)
+
 
 
 SPEED_SCENARIOS = {"모형 그대로": None, "보통 날 (중앙값)": "k_보통날", "느린 날 (하위 15%)": "k_느린날"}
@@ -410,3 +431,9 @@ def compare(origin, dest, t0: int, buffer_min: float = 3.0, speed: str = "모형
     if plan is not None and plan is base:
         plan = Journey("DRT 포함", base.total_s, base.arrive_s, base.legs, base.path, base.breakdown)
     return base, plan, drt
+
+
+if __name__ == "__main__" and "--snapshot" in sys.argv:
+    snap = drt_legs_live()
+    snap.to_csv(DRT_LEGS_SNAPSHOT, index=False, encoding="utf-8-sig")
+    print(f"{len(snap)}개 정류장 → {DRT_LEGS_SNAPSHOT}")
