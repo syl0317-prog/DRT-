@@ -2,31 +2,55 @@
 
     .venv/Scripts/python.exe -m streamlit run wirye_web/streamlit_app.py --server.port 8502
 
+한 화면 구조: 위쪽 모드 버튼 → 가운데 지도는 그대로 두고 레이어만 바뀜 → 오른쪽 패널에 그 모드의 정보.
 캡스톤 웹(sewook31/app.py)과 별개입니다. 계산 결과는 data/processed 의 산출물을 읽습니다.
-메인 화면은 큰 지도 + 오른쪽 패널(지도에서 누른 곳의 시간표·연결 정보, AI 에이전트)입니다.
 """
 import streamlit as st
+from streamlit_folium import st_folium
+
+import agent_panel
+import webdata as w
+from views import access, common, demand, journey, network, smartcard, speed
 
 st.set_page_config(page_title="위례 교통망 분석", page_icon=":material/tram:", layout="wide")
 
-page = st.navigation(
-    [
-        st.Page("app_pages/network.py", title="지도", icon=":material/map:", default=True),
-        st.Page("app_pages/access.py", title="트램 접근성", icon=":material/directions_walk:"),
-        st.Page("app_pages/journey.py", title="경로 비교", icon=":material/route:"),
-        st.Page("app_pages/speed.py", title="도로 속도", icon=":material/speed:"),
-        st.Page("app_pages/demand.py", title="통행 수요", icon=":material/groups:"),
-        st.Page("app_pages/smartcard.py", title="버스 이용", icon=":material/credit_card:"),
-    ],
-    position="top",
-)
+MODES = {
+    ":material/map: 교통망": network,
+    ":material/directions_walk: 트램 접근성": access,
+    ":material/route: 경로 비교": journey,
+    ":material/speed: 도로 속도": speed,
+    ":material/groups: 통행 수요": demand,
+    ":material/credit_card: 버스 이용": smartcard,
+    ":material/smart_toy: AI 에이전트": None,
+}
 
-if page.title != "지도":   # 메인 지도는 화면을 넓게 쓰도록 제목 생략
-    st.title(page.title, anchor=False)
-page.run()
+with st.container(horizontal=True, vertical_alignment="center"):
+    st.markdown("#### 위례 트램·DRT 교통망")
+    st.session_state.setdefault("mode", next(iter(MODES)))
+    mode = st.segmented_control("보기", list(MODES), key="mode", label_visibility="collapsed") or next(iter(MODES))
 
-# 라이선스상 출처 표기는 필요해서 페이지 대신 하단 한 줄로 남김
-st.divider()
+try:
+    w.route_summary()
+except w.MissingData as exc:
+    st.error(str(exc), icon=":material/error:")
+    st.stop()
+
+left, right = st.columns([1.75, 1], gap="medium")
+view = MODES[mode]
+with right:
+    if view is None:
+        groups = [network.layer()[0]]      # AI 모드: 지도에는 DRT·버스 정류장만
+        agent_panel.render(height=common.MAP_H)
+    else:
+        groups = view.run()
+
+with left:
+    if view is network:
+        network.controls()
+    st_folium(common.base_map(), height=common.MAP_H, use_container_width=True,
+              feature_group_to_add=groups or None, returned_objects=["last_object_clicked"], key="main_map")
+
+# 라이선스상 출처 표기
 st.caption("출처: 국토교통부 TAGO GTFS 2024(CAMUS-LAB) · CAMUS Lab Road Network ETA(KTDB 2024, CC BY-NC 4.0) · "
            "VIEW-T(KTDB) · 통계청 격자 인구 · 수도권 생활이동 · © OpenStreetMap contributors · "
            "트램 시간표는 서울특별시 도시기반시설본부 문의 기반 가정값")
