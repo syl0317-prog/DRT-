@@ -3,6 +3,7 @@
     .venv/Scripts/python.exe -m streamlit run wirye_web/streamlit_app.py --server.port 8502
 
 한 화면 구조: 위쪽 모드 버튼 → 가운데 지도는 그대로 두고 레이어만 바뀜 → 오른쪽 패널에 그 모드의 정보.
+지도 70% · 패널 30%, 높이는 브라우저 창 높이에 맞춰 CSS 로 조정합니다.
 캡스톤 웹(sewook31/app.py)과 별개입니다. 계산 결과는 data/processed 의 산출물을 읽습니다.
 """
 import streamlit as st
@@ -13,8 +14,37 @@ import webdata as w
 from views import access, common, demand, journey, network, simulation, smartcard, speed
 
 st.set_page_config(page_title="위례 교통망 분석", page_icon=":material/tram:", layout="wide")
-# 위쪽 기본 여백을 줄여 지도·패널이 한 화면에 들어오게 함
-st.html("<style>[data-testid='stMainBlockContainer']{padding-top:4.2rem;padding-bottom:0.5rem}</style>")
+
+# 화면 높이에 맞춘 레이아웃. --wy-top = 상단 바 + 하단 출처 줄 + 여백
+st.html("""<style>
+:root{--wy-top:104px}
+header[data-testid="stHeader"]{display:none}
+[data-testid="stMainBlockContainer"]{padding:0.5rem 1rem 0 1rem;max-width:100%}
+[data-testid="stAppViewContainer"]{background:#F5F6F8}
+[data-testid="stMain"]{overflow:hidden}
+h1,h2,h3,h4{color:#17334C;letter-spacing:-0.01em}
+/* 상단 바 */
+.st-key-topbar{border-bottom:2px solid #17334C;padding-bottom:5px}
+.wy-brand{font-size:16px;font-weight:700;color:#17334C;white-space:nowrap;line-height:1.15}
+.wy-brand small{display:block;font-size:10.5px;font-weight:500;color:#5b6773}
+/* 지도·패널 높이: 창 높이에 맞춤, 패널만 한 겹 스크롤 */
+iframe[title="streamlit_folium.st_folium"]{height:calc(100vh - var(--wy-top)) !important;border:1px solid #D3D8DE}
+.st-key-sim_map iframe{height:calc(100vh - var(--wy-top)) !important;border:1px solid #D3D8DE}
+.st-key-right_col{background:#fff;border:1px solid #D3D8DE;padding:6px 10px 6px 10px;height:calc(100vh - var(--wy-top)) !important;
+  flex:0 0 auto !important;overflow:hidden}
+.st-key-right_col > div:has(> .st-key-side_panel),.st-key-side_panel{flex:1 1 0 !important;min-height:0 !important;height:auto !important}
+div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:calc(100vh - var(--wy-top) - 150px) !important}
+/* 카드·그림자 제거, 각진 지표 */
+[data-testid="stMetric"]{background:#F5F6F8;padding:5px 8px !important;border-radius:0 !important;box-shadow:none !important}
+[data-testid="stMetricLabel"] p{font-size:11.5px;color:#5b6773}
+[data-testid="stMetricValue"]{font-size:20px;color:#17334C;font-weight:700}
+[data-testid="stExpander"] details{border-radius:0}
+/* 자료 성격 라벨 */
+.wy-kinds{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:center;margin:0 0 2px 0;font-size:11.5px}
+.wy-kind{border:1px solid;padding:0 5px;font-weight:700;font-size:10.5px;line-height:16px}
+.wy-kind-text{color:#5b6773;margin-left:-4px}
+.wy-foot{font-size:10.5px;color:#7f8a96;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>""")
 
 MODES = {
     ":material/map: 교통망": network,
@@ -22,13 +52,24 @@ MODES = {
     ":material/route: 경로 비교": journey,
     ":material/speed: 도로 속도": speed,
     ":material/groups: 통행 수요": demand,
-    ":material/credit_card: 버스 이용": smartcard,
+    ":material/credit_card: 교통카드 이용": smartcard,
     ":material/play_circle: DRT 시뮬레이션": simulation,
     ":material/smart_toy: AI 에이전트": None,
 }
+# 모드별 자료 성격: 관측(실측·공공 통계) / 분석(관측 자료로 계산) / 추정(모형·시뮬레이션) / 가정
+KINDS = {
+    network: [("관측", "GTFS 노선·정류장"), ("가정", "트램 시간표"), ("분석", "RQ1~RQ3")],
+    access: [("관측", "격자 인구·도로망"), ("분석", "트램역 보행거리")],
+    journey: [("관측", "GTFS·KTDB 속도"), ("가정", "트램 시간표"), ("추정", "경로 소요시간")],
+    speed: [("관측", "KTDB 2024·VIEW-T 도로 속도")],
+    demand: [("관측", "수도권 생활이동 O-D")],
+    smartcard: [("관측", "교통카드 이용내역 (외부 공유 금지)"), ("분석", "잠재 수요·필요 차량")],
+    simulation: [("추정", "시뮬레이션 30회"), ("관측", "도로 혼잡계수"), ("가정", "이용률·트램 시간표")],
+    None: [("분석", "답변은 분석 결과를 도구로 조회")],
+}
 
-with st.container(horizontal=True, vertical_alignment="center"):
-    st.markdown("#### 위례 트램·DRT 교통망")
+with st.container(horizontal=True, vertical_alignment="center", key="topbar", gap="medium"):
+    st.html('<div class="wy-brand">위례 트램·DRT 교통망 운영 분석<small>Wirye Tram–DRT Network Analysis</small></div>')
     st.session_state.setdefault("mode", next(iter(MODES)))
     mode = st.segmented_control("보기", list(MODES), key="mode", label_visibility="collapsed") or next(iter(MODES))
 
@@ -38,25 +79,29 @@ except w.MissingData as exc:
     st.error(str(exc), icon=":material/error:")
     st.stop()
 
-left, right = st.columns([1.75, 1], gap="medium")
+left, right = st.columns([7, 3], gap="small")
 view = MODES[mode]
 with right:
-    if view is None:
-        groups = [network.layer()[0]]      # AI 모드: 지도에는 DRT·버스 정류장만
-        agent_panel.render(height=common.MAP_H)
-    else:
-        groups = view.run()
+    with st.container(key="right_col", border=False, gap="small"):
+        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+            st.html(common.kind_badges(KINDS[view]))
+            if view is network:
+                network.controls()
+        if view is None:
+            groups = [network.layer()[0]]      # AI 모드: 지도에는 DRT·버스 정류장만
+            agent_panel.render(height=common.MAP_H)
+        else:
+            groups = view.run()
 
 with left:
     if isinstance(groups, tuple) and groups[0] == "html":   # 시뮬레이션: 재생 지도
-        st.iframe(groups[1], height=common.MAP_H + 10)   # 우리 파일로 만든 HTML 만 넣음
+        with st.container(key="sim_map", border=False):
+            st.iframe(groups[1], height=common.MAP_H)   # 우리 파일로 만든 HTML 만 넣음
     else:
-        if view is network:
-            network.controls()
         st_folium(common.base_map(), height=common.MAP_H, use_container_width=True,
                   feature_group_to_add=groups or None, returned_objects=["last_object_clicked"], key="main_map")
 
 # 라이선스상 출처 표기
-st.caption("출처: 국토교통부 TAGO GTFS 2024(CAMUS-LAB) · CAMUS Lab Road Network ETA(KTDB 2024, CC BY-NC 4.0) · "
-           "VIEW-T(KTDB) · 통계청 격자 인구 · 수도권 생활이동 · © OpenStreetMap contributors · "
-           "트램 시간표는 서울특별시 도시기반시설본부 문의 기반 가정값")
+st.html('<div class="wy-foot">출처: 국토교통부 TAGO GTFS 2024(CAMUS-LAB) · CAMUS Lab Road Network ETA(KTDB 2024, CC BY-NC 4.0) · '
+        "VIEW-T(KTDB) · 통계청 격자 인구 · 수도권 생활이동 · © OpenStreetMap contributors · "
+        "트램 시간표는 서울특별시 도시기반시설본부 문의 기반 가정값</div>")

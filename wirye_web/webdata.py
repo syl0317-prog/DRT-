@@ -226,7 +226,7 @@ def load_speed() -> dict:
 
 @st.cache_data
 def load_smartcard() -> dict:
-    """위례 스마트카드 평일 버스 통행 집계 (build_smartcard_demand.py). 이용 조건상 git 에 없음."""
+    """위례 스마트카드 평일 버스·지하철 통행 집계 (build_smartcard_demand.py). 이용 조건상 git 에 없음."""
     d = PROC / "smartcard_wirye"
     how = ("이 자료는 외부 공개가 금지되어 저장소에 없습니다. 조교님께 받은 원본을 `data/raw/smartcard/` 에 두고 "
            "`scripts/build_smartcard_demand.py` 를 실행하세요.")

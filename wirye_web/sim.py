@@ -144,7 +144,7 @@ def run_once(inp: dict, p: Params, seed: int, record: bool = False) -> dict:
     t0, t1 = p.start_h * 3600, p.end_h * 3600
     day_idx = 1 if p.day == "느린 날" else 0
     plan_idx = 1 if p.plan_day == "느린 날" else 0
-    pax, trips_out, rec = [], [], dict(vehicles=[], queues=[], transfers=[])
+    pax, trips_out, rec = [], [], dict(vehicles=[], queues=[], transfers=[], trips=[])
     for rid, r in inp["routes"].items():
         road, dwell = r["road"], r["dwell"]
         seg = [road[i] - road[i + 1] for i in range(len(road) - 1)] + [road[-1]]      # 도로 주행(분), 혼잡계수 적용
@@ -240,6 +240,9 @@ def run_once(inp: dict, p: Params, seed: int, record: bool = False) -> dict:
                 kf.append([round(tr["ret"]), st[0]["path_m"], 0])
                 rec["vehicles"].append(dict(route=rid, veh=tr["veh"], kf=kf))
                 rec["transfers"].append([round(tr["arr"]), rid, bool(tr["ok"]), tr["load"], round(tr["td"])])
+                # 재생용 운행 기록: [실제 출발, 노선, 차량, 계획 출발, 환승역 도착, 맞출 트램, 성공, 탑승, 회송 완료]
+                rec["trips"].append([round(tr["start"]), rid, tr["veh"], round(tr["plan_start"]), round(tr["arr"]),
+                                     round(tr["td"]), bool(tr["ok"]), tr["load"], round(tr["ret"])])
     return dict(pax=[q for q in pax if t0 <= q["arrive"] < t1], trips=[t for t in trips_out if t0 <= t["td"] < t1 + 1800],
                 record=rec if record else None)
 
@@ -275,18 +278,28 @@ def run(inp: dict, p: Params, reps: int = 30, seed: int = 20261205) -> dict:
         for rid in inp["routes"]:
             sub = dict(pax=[q for q in res["pax"] if q["route"] == rid], trips=[t for t in res["trips"] if t["route"] == rid])
             by_route.append(dict(노선=rid, **summarize(sub, p.end_h * 3600)))
-    mean = pd.DataFrame(rows).mean(numeric_only=True).to_dict()
-    ci = (pd.DataFrame(rows)["환승성공률"].std() or 0) * 1.96 / math.sqrt(reps)
-    routes = pd.DataFrame(by_route).groupby("노선").mean(numeric_only=True).reset_index()
-    return dict(mean=mean, ci_success=ci, routes=routes, record=record, reps=reps)
+    df = pd.DataFrame(rows)
+    mean = df.mean(numeric_only=True).to_dict()
+    sd = df.std(numeric_only=True).fillna(0).to_dict()          # 반복 간 표준편차 (변동성)
+    ci = (df["환승성공률"].std() or 0) * 1.96 / math.sqrt(reps)
+    g = pd.DataFrame(by_route).groupby("노선")
+    routes = g.mean(numeric_only=True).reset_index()
+    routes_sd = g.std(numeric_only=True).fillna(0).reset_index()
+    return dict(mean=mean, sd=sd, ci_success=ci, routes=routes, routes_sd=routes_sd, per_rep=df, record=record, reps=reps)
 
 
 def tram_tracks(start_s: int, end_s: int) -> list:
-    """재생용 트램 운행: 운행별 [[t, lat, lon], ...] (가정 시간표)."""
+    """재생용 트램 운행: 운행별 {노선, 행선지, pts [[t, lat, lon], ...], 정류장 이름} (가정 시간표)."""
     f = w.load_feed()
     st = f["stop_times"]
     st = st[st["route_id"].isin(w.TRAM_ROUTES)]
     trips = st.groupby("trip_id")["dep"].agg(["min", "max"])
     keep = trips[(trips["max"] >= start_s) & (trips["min"] <= end_s)].index
     sub = st[st["trip_id"].isin(keep)].merge(f["stops"][["stop_id", "lat", "lon"]], on="stop_id").sort_values(["trip_id", "seq"])
-    return [[[int(r.dep), round(r.lat, 6), round(r.lon, 6)] for r in g.itertuples()] for _, g in sub.groupby("trip_id")]
+    names = f["stops"].set_index("stop_id")["stop_name"].to_dict()
+    out = []
+    for _, g in sub.groupby("trip_id"):
+        out.append(dict(route=w.TRAM_ROUTES.get(g["route_id"].iat[0], g["route_id"].iat[0]), head=str(g["trip_headsign"].iat[0]),
+                        pts=[[int(r.dep), round(r.lat, 6), round(r.lon, 6)] for r in g.itertuples()],
+                        stops=[names.get(x, x) for x in g["stop_id"]]))
+    return out

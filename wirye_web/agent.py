@@ -166,9 +166,9 @@ def bus_demand(route_id: str | None = None, shift_share: float = 0.3) -> dict:
     if route_id:
         fl = fl[fl["route_id"] == route_id.upper()]
     s = sc["summary"]
-    return dict(평일_버스통행=s["trips_per_weekday"], 트램역주변_도착비율=s["tram_area_share"],
+    return dict(평일_통행=s["trips_per_weekday"], 지하철포함_비율=s.get("subway_trip_share"), 트램역주변_도착비율=s["tram_area_share"],
                 교통약자비율=s["weak_user_share"], 필요차량=fl.to_dict("records"),
-                참고="2024-05-20~24 평일 위례 내부 버스 통행(교통카드). 외부 공유 금지 자료라 답변을 밖으로 옮기지 말 것")
+                참고="2024-05-20~24 평일 위례 내부 버스·지하철 통행(교통카드). 외부 공유 금지 자료라 답변을 밖으로 옮기지 말 것")
 
 
 def batch_compare(destination: str = "복정역", window: str = "출근", buffer_min: float = 3.0, road_speed: str = "보통 날") -> dict:
@@ -227,7 +227,7 @@ TOOL_SPECS = [
         {"station": {"type": "string"}, "start": TIME, "end": TIME}, ["station"]),
     _fn("tram_access", "행정동·단지별 트램역까지 보행 접근성 (700m·1km 밖 인구 비율, 먼 단지)",
         {"dong": {"type": "string", "description": "송파·하남·성남 위례동 중 하나, 생략하면 전체"}}),
-    _fn("bus_demand", "스마트카드 기반 위례 평일 버스 수요와 DRT 노선별 필요 차량 대수",
+    _fn("bus_demand", "스마트카드 기반 위례 평일 버스·지하철 수요와 DRT 노선별 필요 차량 대수",
         {"route_id": {"type": "string", "enum": ["R01", "R02", "R03", "R04"]},
          "shift_share": {"type": "number", "enum": [0.1, 0.3, 0.5], "description": "DRT 전환율"}}),
     _fn("batch_compare", "모든 출발지(28곳)에 대해 출근 또는 퇴근 시간대 평균으로 현행 vs DRT 포함 비교. 30초~1분 걸림",

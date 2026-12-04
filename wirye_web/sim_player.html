@@ -1,136 +1,325 @@
-<!-- DRT 시뮬레이션 재생 지도. Python(views/simulation.py)이 __DATA__ 자리에 JSON 을 넣습니다. -->
+<!-- DRT 시뮬레이션 운영 화면. Python(views/simulation.py)이 __DATA__ 자리에 JSON 을 넣습니다.
+     위: 운영 지표 / 가운데: 지도(범례·이벤트 로그) / 아래: 타임라인과 노선별 결과표 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  body { margin: 0; font-family: "Pretendard", "Malgun Gothic", sans-serif; }
-  #bar { display: flex; align-items: center; gap: 8px; padding: 6px 4px; font-size: 13px; flex-wrap: wrap; }
-  #bar button { border: 1px solid #ccc; background: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; font-size: 13px; }
-  #bar button.on { background: #ff4b4b; color: #fff; border-color: #ff4b4b; }
-  #clock { font-weight: 700; font-size: 16px; min-width: 70px; }
-  #slider { flex: 1; min-width: 160px; }
-  #count { color: #444; }
-  #map { width: 100%; border-radius: 8px; }
-  .veh { border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 22px;
-         border: 2px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.5); }
-  .flash { font-size: 12px; font-weight: 700; padding: 2px 6px; border-radius: 10px; color: #fff; white-space: nowrap; }
+  :root { --main:#17334C; --sub:#337EAF; --bg:#F5F6F8; --line:#D3D8DE; --mute:#5b6773; --ok:#2e7d4f; --ng:#B5453A; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#fff; color:#1c2733;
+    font-family:"Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif; font-size:12px; }
+  #app { display:flex; flex-direction:column; height:100vh; }
+  /* 운영 지표 */
+  #kpi { display:flex; border-bottom:1px solid var(--line); background:var(--bg); flex:none; }
+  .k { padding:4px 12px 5px; border-right:1px solid var(--line); min-width:92px; }
+  .k b { display:block; font-size:18px; font-weight:700; color:var(--main); font-variant-numeric:tabular-nums; line-height:1.2; }
+  .k span { color:var(--mute); font-size:11px; }
+  .k.clock b { font-size:20px; }
+  .k.ok b { color:var(--ok); } .k.ng b { color:var(--ng); }
+  #tag { margin-left:auto; align-self:center; padding:0 10px; font-size:11px; color:var(--mute); text-align:right; line-height:1.4; }
+  #tag em { font-style:normal; font-weight:700; color:var(--ng); border:1px solid var(--ng); padding:0 4px; margin-right:4px; }
+  /* 지도 */
+  #mapwrap { position:relative; flex:1; min-height:0; }
+  #map { position:absolute; inset:0; background:#eef0f2; }
+  .leaflet-container { font-family:inherit; }
+  .wy-muted { filter:saturate(.18) brightness(1.04) contrast(.92); }
+  .box { position:absolute; z-index:800; background:#fff; border:1px solid #c9ced5; }
+  .box h4 { margin:0; padding:4px 8px; font-size:11.5px; color:#fff; background:var(--main); font-weight:600; display:flex; justify-content:space-between; cursor:pointer; }
+  #legend { left:8px; bottom:8px; padding:5px 8px; line-height:1.7; }
+  #legend .ln { display:inline-block; width:18px; height:4px; vertical-align:middle; margin-right:6px; }
+  #legend .sw { display:inline-block; vertical-align:middle; margin-right:6px; }
+  #log { right:8px; top:8px; width:300px; max-height:46%; display:flex; flex-direction:column; }
+  #log ul { list-style:none; margin:0; padding:0; overflow-y:auto; flex:1; }
+  #log li { padding:3px 8px; border-bottom:1px solid #eef0f2; display:flex; gap:6px; cursor:pointer; line-height:1.35; }
+  #log li:hover { background:var(--bg); }
+  #log li time { color:var(--mute); font-variant-numeric:tabular-nums; flex:none; }
+  #log li i { font-style:normal; flex:none; width:6px; margin-top:4px; height:6px; border-radius:50%; }
+  #log li.future { display:none; }
+  #log.closed ul { display:none; }
+  /* 차량·정류장 아이콘 */
+  .veh { display:flex; align-items:center; justify-content:center; height:18px; padding:0 4px; color:#fff; font-size:10.5px;
+         font-weight:700; border:1.5px solid #fff; outline:1px solid rgba(0,0,0,.35); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .veh.idle { opacity:.55; }
+  .q { color:#fff; font-size:10px; font-weight:700; text-align:center; line-height:16px; }
+  .flash { font-size:11px; font-weight:700; padding:1px 6px; color:#fff; white-space:nowrap; border:1px solid #fff; }
+  .leaflet-popup-content-wrapper { border-radius:0; } .leaflet-popup-content { margin:8px 10px; font-size:12px; line-height:1.55; min-width:190px; }
+  .pop h5 { margin:0 0 3px; font-size:12.5px; color:var(--main); border-bottom:1px solid var(--line); padding-bottom:2px; }
+  .pop table { border-collapse:collapse; width:100%; } .pop td { padding:1px 0; } .pop td:first-child { color:var(--mute); width:76px; }
+  /* 타임라인 */
+  #dock { flex:none; border-top:1px solid var(--line); background:var(--bg); }
+  #ctl { display:flex; align-items:center; gap:6px; padding:5px 8px; }
+  #ctl button { border:1px solid var(--line); background:#fff; padding:2px 8px; cursor:pointer; font:inherit; height:24px; color:#1c2733; }
+  #ctl button.on { background:var(--main); color:#fff; border-color:var(--main); }
+  #play { width:74px; font-weight:700; }
+  #tl { position:relative; flex:1; height:24px; }
+  #ticks { position:absolute; left:8px; right:8px; top:0; height:24px; pointer-events:none; }
+  #ticks i { position:absolute; top:2px; width:2px; height:7px; }
+  #slider { position:absolute; left:0; right:0; top:7px; width:100%; margin:0; accent-color:var(--main); }
+  .tm { font-variant-numeric:tabular-nums; color:var(--mute); }
+  #res { border-top:1px solid var(--line); background:#fff; }
+  #res h4 { margin:0; padding:3px 8px; font-size:11.5px; color:var(--main); display:flex; gap:10px; cursor:pointer; background:var(--bg); }
+  #res h4 small { color:var(--mute); font-weight:400; }
+  #res table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  #res th { background:var(--main); color:#fff; font-weight:600; padding:3px 8px; text-align:right; font-size:11px; }
+  #res td { padding:2px 8px; border-bottom:1px solid #eef0f2; text-align:right; }
+  #res th:first-child, #res td:first-child { text-align:left; }
+  #res td small { color:var(--mute); }
+  #res tr.total td { font-weight:700; background:var(--bg); }
+  #res.closed table { display:none; }
 </style>
-<div id="bar">
-  <button id="play">▶ 재생</button>
-  <span>속도</span>
-  <button class="spd" data-v="30">×30</button><button class="spd on" data-v="60">×60</button><button class="spd" data-v="120">×120</button>
-  <span id="clock">--:--</span>
-  <input id="slider" type="range">
-  <span id="count"></span>
+<div id="app">
+  <div id="kpi">
+    <div class="k clock"><b id="k_clock">--:--:--</b><span>시뮬레이션 시각</span></div>
+    <div class="k"><b id="k_run">0</b><span>운행 중 차량</span></div>
+    <div class="k"><b id="k_wait">0</b><span>정류장 대기 승객</span></div>
+    <div class="k"><b id="k_board">0</b><span>누적 탑승</span></div>
+    <div class="k ok"><b id="k_ok">0</b><span>트램 환승 성공 운행</span></div>
+    <div class="k ng"><b id="k_ng">0</b><span>트램 놓친 운행</span></div>
+    <div id="tag"><em>추정</em>시뮬레이션 1회 재생 (30회 중 첫 회)<br><span id="tag2"></span></div>
+  </div>
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div id="legend" class="box"></div>
+    <div id="log" class="box"><h4 id="logh"><span>이벤트 로그</span><span id="logn"></span></h4><ul id="logl"></ul></div>
+  </div>
+  <div id="dock">
+    <div id="ctl">
+      <button id="rew" title="처음으로">⏮</button>
+      <button id="back" title="1분 뒤로">−1분</button>
+      <button id="play">▶ 재생</button>
+      <button id="fwd" title="1분 앞으로">+1분</button>
+      <span class="tm" style="margin-left:6px">배속</span>
+      <button class="spd" data-v="30">×30</button><button class="spd on" data-v="60">×60</button>
+      <button class="spd" data-v="120">×120</button><button class="spd" data-v="240">×240</button>
+      <span class="tm" id="t0"></span>
+      <div id="tl"><div id="ticks"></div><input id="slider" type="range" step="1"></div>
+      <span class="tm" id="t1"></span>
+    </div>
+    <div id="res"><h4 id="resh">노선별 시뮬레이션 결과 <small id="resn"></small><small style="margin-left:auto">접기/펴기</small></h4><table id="rest"></table></div>
+  </div>
 </div>
-<div id="map"></div>
 <script>
 const D = __DATA__;
-document.getElementById("map").style.height = (D.height - 46) + "px";
-const map = L.map("map", {zoomControl: true}).setView(D.center, D.zoom);
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap contributors"}).addTo(map);
-L.geoJSON(D.dongs, {style: {color: "#555", weight: 1.5, fill: false}}).addTo(map);
-for (const t of D.tramLines) L.polyline(t.path, {color: t.color, weight: 6, opacity: .85}).addTo(map);
+const $ = id => document.getElementById(id);
+const hhmmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`; };
+const hhmm = s => hhmmss(s).slice(0, 5);
+
+// 바탕 지도: 저채도 기본, 일반 지도 선택 가능
+const map = L.map("map", {zoomControl: true, preferCanvas: false}).setView(D.center, D.zoom);
+const base = {
+  "저채도 지도": L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, className: "wy-muted", attribution: "© OpenStreetMap contributors"}),
+  "일반 지도 (OSM)": L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap contributors"}),
+};
+base["저채도 지도"].addTo(map);
+L.control.layers(base, null, {position: "topleft", collapsed: true}).addTo(map);
+L.control.scale({imperial: false, position: "bottomright"}).addTo(map);
+L.geoJSON(D.dongs, {style: {color: "#555", weight: 1.2, fill: false, dashArray: "4 3"}, interactive: false}).addTo(map);
+for (const t of D.tramLines) L.polyline(t.path, {color: t.color, weight: 6, opacity: .85, interactive: false}).addTo(map);
 for (const s of D.tramStops) L.circleMarker(s, {radius: 5, color: "#7b2d8e", weight: 2, fillColor: "#fff", fillOpacity: 1}).addTo(map);
 
-// 노선 경로·정류장
-const stopMk = {};
-for (const [rid, r] of Object.entries(D.routes)) {
-  L.polyline(r.path, {color: r.color, weight: 4, opacity: .55, dashArray: "6 4"}).addTo(map);
-  for (const s of r.stops) {
-    stopMk[s.id] = L.circleMarker([s.lat, s.lon], {radius: 5, color: r.color, weight: 2, fillColor: r.color, fillOpacity: .35})
-      .bindTooltip(`${rid} · ${s.name}`).addTo(map);
-    stopMk[s.id].meta = {name: s.name, rid};
-  }
-}
+// 범례
+$("legend").innerHTML = `<div style="font-weight:700;color:#17334C;border-bottom:1px solid #e3e6ea;margin-bottom:2px">범례</div>` +
+  `<div><span class="ln" style="background:#7b2d8e"></span>위례선 트램 (가정 시간표)</div>` +
+  `<div><span class="sw" style="width:11px;height:11px;border-radius:50%;background:#7b2d8e;border:2px solid #fff;outline:1px solid #999"></span>운행 중 트램</div>` +
+  Object.entries(D.routes).map(([rid, r]) => `<div><span class="ln" style="background:${r.color}"></span>DRT ${rid} → ${r.station.name}</div>`).join("") +
+  `<div><span class="sw veh" style="display:inline-flex;background:#555;height:14px;font-size:9px">R0·3</span>DRT 차량 (노선·탑승 인원)</div>` +
+  `<div><span class="sw" style="width:14px;height:14px;border-radius:50%;background:#B5453A;opacity:.8"></span>정류장 대기 (원 크기·숫자 = 인원)</div>`;
 
-// 위치 보간 도구
-function bsearch(a, x, key) { let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if ((key ? a[m][key] : a[m]) <= x) lo = m; else hi = m - 1; } return lo; }
+// 노선 경로·정류장
+function bsearch(a, x, key) { let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if ((key === undefined ? a[m] : a[m][key]) <= x) lo = m; else hi = m - 1; } return lo; }
 function along(r, m) {
   const i = Math.min(bsearch(r.path_m, m), r.path.length - 2), a = r.path_m[i], b = r.path_m[i + 1];
   const f = b > a ? Math.min(Math.max((m - a) / (b - a), 0), 1) : 0;
   return [r.path[i][0] + (r.path[i + 1][0] - r.path[i][0]) * f, r.path[i][1] + (r.path[i + 1][1] - r.path[i][1]) * f];
 }
+const stopMk = {}, qLabel = {};
+for (const [rid, r] of Object.entries(D.routes)) {
+  L.polyline(r.path, {color: r.color, weight: 4, opacity: .8, interactive: false}).addTo(map);
+  for (const s of r.stops) {
+    const mk = L.circleMarker([s.lat, s.lon], {radius: 6, color: r.color, weight: 2, fillColor: "#fff", fillOpacity: 1}).addTo(map);
+    mk.meta = {id: s.id, name: s.name, rid};
+    mk.bindPopup(() => stopPopup(mk.meta), {autoPan: false});
+    mk.on("popupopen", () => openPop = {kind: "stop", mk});
+    stopMk[s.id] = mk;
+    qLabel[s.id] = L.marker([s.lat, s.lon], {icon: L.divIcon({className: "", html: ""}), interactive: false, zIndexOffset: 500});
+  }
+}
+
+// 정류장 대기열 (시각별 인원)
+const queues = {}; for (const [t, sid, n] of D.queues) (queues[sid] = queues[sid] || []).push([t, n]);
+for (const q of Object.values(queues)) q.sort((a, b) => a[0] - b[0]);
+const qAt = (sid, t) => { const q = queues[sid]; return q && q.length && t >= q[0][0] ? q[bsearch(q, t, 0)][1] : 0; };
+const qMax = sid => Math.max(0, ...(queues[sid] || []).map(x => x[1]));
+
+// DRT 차량
 function kfAt(kf, t) {   // [t, pos, load]
   if (t <= kf[0][0]) return [kf[0][1], 0];
   if (t >= kf[kf.length - 1][0]) return [kf[kf.length - 1][1], 0];
-  let i = 0; while (i < kf.length - 1 && kf[i + 1][0] <= t) i++;
-  const a = kf[i], b = kf[i + 1], f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0;
+  const i = Math.min(bsearch(kf, t, 0), kf.length - 2), a = kf[i], b = kf[i + 1], f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0;
   return [a[1] + (b[1] - a[1]) * f, a[2]];
 }
-
-// DRT 차량
 const vehMk = D.vehicles.map(v => {
   const r = D.routes[v.route];
-  const icon = n => L.divIcon({className: "", iconSize: [26, 26], html: `<div class="veh" style="background:${r.color};width:22px;height:22px">${n}</div>`});
-  const mk = L.marker(along(r, v.kf[0][1]), {icon: icon(0), zIndexOffset: 1000}).bindTooltip(`${v.route} 차량 ${v.veh + 1}`).addTo(map);
-  return {v, r, mk, icon, last: -1};
+  const mk = L.marker(along(r, v.kf[0][1]), {icon: L.divIcon({className: "", html: ""}), zIndexOffset: 1000}).addTo(map);
+  const o = {v, r, mk, key: ""};
+  mk.bindPopup(() => vehPopup(o), {autoPan: false});
+  mk.on("popupopen", () => openPop = {kind: "veh", o});
+  return o;
 });
-// 트램
-const tramMk = D.trams.map(tr => ({tr, mk: L.circleMarker(tr[0].slice(1), {radius: 7, color: "#fff", weight: 2, fillColor: "#7b2d8e", fillOpacity: 1}).bindTooltip("트램 (가정 시간표)")}));
-function tramPos(tr, t) {
-  if (t < tr[0][0] || t > tr[tr.length - 1][0]) return null;
-  const i = Math.min(bsearch(tr, t, 0), tr.length - 2), a = tr[i], b = tr[i + 1], f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0;
+function vehState(o, t) {
+  const tr = o.v.trips.find(x => t >= x.start - 1 && t <= x.ret);
+  if (!tr) { const nx = o.v.trips.find(x => x.start > t); return {s: "대기", tr: null, next: nx}; }
+  if (t < tr.arr) {
+    const i = tr.stopT.findIndex(x => x > t);
+    return {s: "운행", tr, nextStop: i >= 0 ? o.r.stops[i].name : o.r.station.name, eta: i >= 0 ? tr.stopT[i] : tr.arr};
+  }
+  if (t < tr.arr + D.turnaround) return {s: "환승역 정차", tr};
+  return {s: "회송", tr};
+}
+function vehPopup(o) {
+  const t = cur, st = vehState(o, t), load = kfAt(o.v.kf, t)[1];
+  let rows = `<tr><td>상태</td><td>${st.s}</td></tr><tr><td>탑승</td><td>${st.s === "운행" ? load : 0} / ${D.capacity}명</td></tr>`;
+  if (st.nextStop) rows += `<tr><td>다음 정류장</td><td>${st.nextStop} · ${hhmmss(st.eta)} 도착 예정</td></tr>`;
+  if (st.tr) {
+    const tr = st.tr, late = tr.start - tr.plan;
+    rows += `<tr><td>연계 트램</td><td>${hhmm(tr.td)} 출발 (${o.r.station.name})</td></tr>` +
+      `<tr><td>계획 출발</td><td>${hhmmss(tr.plan)}${late > 0 ? ` <span style="color:#B5453A">(+${Math.round(late)}초 늦음)</span>` : ""}</td></tr>` +
+      `<tr><td>환승역 도착</td><td>${hhmmss(tr.arr)}${t < tr.arr ? " 예정" : ""} · ${tr.ok ? '<b style="color:#2e7d4f">환승 가능</b>' : '<b style="color:#B5453A">트램 놓침</b>'}</td></tr>`;
+  } else if (st.next) rows += `<tr><td>다음 운행</td><td>${hhmmss(st.next.start)} 출발</td></tr>`;
+  return `<div class="pop"><h5>DRT ${o.v.route} · ${o.v.veh + 1}호차</h5><table>${rows}</table></div>`;
+}
+function stopPopup(m) {
+  const t = cur, nx = (D.stopVisits[m.id] || []).find(x => x > t);
+  return `<div class="pop"><h5>${m.rid} · ${m.name}</h5><table><tr><td>현재 대기</td><td><b>${qAt(m.id, t)}명</b></td></tr>` +
+    `<tr><td>최대 대기</td><td>${qMax(m.id)}명 (재생 구간)</td></tr><tr><td>다음 DRT</td><td>${nx ? hhmmss(nx) : "없음"}</td></tr>` +
+    `<tr><td>행선</td><td>${D.routes[m.rid].station.name} (트램 환승)</td></tr></table></div>`;
+}
+
+// 트램 (가정 시간표, 정거장 사이 선로 따라 보간)
+const tramMk = D.trams.map(tr => {
+  const mk = L.circleMarker(tr.pts[0].slice(1), {radius: 7, color: "#fff", weight: 2, fillColor: "#7b2d8e", fillOpacity: 1});
+  const o = {tr, mk};
+  mk.bindPopup(() => tramPopup(o), {autoPan: false});
+  mk.on("popupopen", () => openPop = {kind: "tram", o});
+  return o;
+});
+function tramPos(p, t) {
+  if (t < p[0][0] || t > p[p.length - 1][0]) return null;
+  const i = Math.min(bsearch(p, t, 0), p.length - 2), a = p[i], b = p[i + 1];
+  const f = b[0] > a[0] ? Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1) : 0;
   return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 }
-// 정류장 대기열: stop -> [[t, n], ...]
-const queues = {}; for (const [t, sid, n] of D.queues) (queues[sid] = queues[sid] || []).push([t, n]);
-for (const q of Object.values(queues)) q.sort((a, b) => a[0] - b[0]);
-// 환승 표시
+function tramPopup(o) {
+  const p = o.tr.pts, i = p.findIndex(x => x[0] > cur);
+  const nxt = i >= 0 ? `${o.tr.stops[i]} ${hhmm(p[i][0])}` : "종점 도착";
+  return `<div class="pop"><h5>${o.tr.route}</h5><table><tr><td>행선지</td><td>${o.tr.head}</td></tr>` +
+    `<tr><td>다음 정거장</td><td>${nxt}</td></tr><tr><td>시간표</td><td>가정값 (도시기반시설본부 문의 기반)</td></tr></table></div>`;
+}
+
+// 이벤트 로그
+const COLORS = {start: "#337EAF", board: "#7f8a96", ok: "#2e7d4f", miss: "#B5453A", ret: "#c9ced5"};
+$("logl").innerHTML = D.events.map((e, i) => `<li data-i="${i}" class="future"><i style="background:${COLORS[e[1]]}"></i><time>${hhmmss(e[0])}</time><span>${e[2]}</span></li>`).join("");
+const logItems = [...$("logl").children];
+logItems.forEach(li => li.onclick = () => { setT(D.events[+li.dataset.i][0]); });
+$("logh").onclick = () => $("log").classList.toggle("closed");
+
+// 타임라인 표시 (환승역 도착: 초록 성공, 빨강 놓침)
+const span = D.t1 - D.t0;
+$("ticks").innerHTML = D.events.filter(e => e[1] === "ok" || e[1] === "miss")
+  .map(e => `<i style="left:${(e[0] - D.t0) / span * 100}%;background:${COLORS[e[1]]}"></i>`).join("");
+$("t0").textContent = hhmm(D.t0); $("t1").textContent = hhmm(D.t1);
+const slider = $("slider"); slider.min = D.t0; slider.max = D.t1; slider.value = D.t0;
+$("tag2").textContent = D.scenario;
+
+// 노선별 결과표 (30회 평균 ± 표준편차)
+const fmt = (m, s, d, pct) => pct ? `${(m * 100).toFixed(0)}% <small>±${(s * 100).toFixed(0)}</small>` : `${m.toFixed(d)} <small>±${s.toFixed(d)}</small>`;
+$("resn").textContent = `시뮬레이션 추정 · ${D.reps}회 반복 평균 ± 표준편차`;
+$("rest").innerHTML = `<tr><th>노선</th><th>승객(명)</th><th>평균 대기(분)</th><th>트램 환승 성공</th><th>운행(회)</th><th>트램 놓친 운행</th><th>평균 재차(명)</th><th>못 탄 승객</th></tr>` +
+  D.table.map(r => `<tr class="${r.total ? "total" : ""}"><td>${r.name}</td><td>${fmt(r.승객[0], r.승객[1], 1)}</td><td>${fmt(r.평균대기_분[0], r.평균대기_분[1], 1)}</td>` +
+    `<td>${fmt(r.환승성공률[0], r.환승성공률[1], 0, true)}</td><td>${fmt(r.운행[0], r.운행[1], 1)}</td><td>${fmt(r.트램놓친_운행[0], r.트램놓친_운행[1], 1)}</td>` +
+    `<td>${fmt(r.평균재차[0], r.평균재차[1], 1)}</td><td>${fmt(r.미수송[0], r.미수송[1], 1)}</td></tr>`).join("");
+$("resh").onclick = () => { $("res").classList.toggle("closed"); setTimeout(() => map.invalidateSize(), 50); };
+
+// 그리기
+let cur = D.t0, playing = false, speed = 60, lastFrame = null, openPop = null;
 const flashLayer = L.layerGroup().addTo(map);
-
-let t = D.t0, playing = false, speed = 60, lastFrame = null;
-const slider = document.getElementById("slider"); slider.min = D.t0; slider.max = D.t1; slider.value = D.t0;
-const hhmm = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`; };
-
+function qColor(n) { return n >= 8 ? "#B5453A" : n >= 4 ? "#D9822B" : "#337EAF"; }
 function draw() {
-  document.getElementById("clock").textContent = hhmm(t);
-  slider.value = t;
+  const t = cur;
+  $("k_clock").textContent = hhmmss(t); slider.value = t;
+  let running = 0;
   for (const o of vehMk) {
-    const [pos, load] = kfAt(o.v.kf, t);
+    const [pos, load] = kfAt(o.v.kf, t), st = vehState(o, t);
     o.mk.setLatLng(along(o.r, pos));
-    if (load !== o.last) { o.mk.setIcon(o.icon(load)); o.last = load; }
+    const idle = st.s === "대기", n = st.s === "운행" ? load : 0;
+    if (!idle) running++;
+    const key = `${idle}|${n}`;
+    if (key !== o.key) {
+      o.mk.setIcon(L.divIcon({className: "", iconSize: null, iconAnchor: [18, 9],
+        html: `<div class="veh${idle ? " idle" : ""}" style="background:${o.r.color}">${o.v.route}·${n}</div>`}));
+      o.key = key;
+    }
   }
   for (const o of tramMk) {
-    const p = tramPos(o.tr, t);
-    if (p) { o.mk.setLatLng(p); if (!map.hasLayer(o.mk)) o.mk.addTo(map); } else if (map.hasLayer(o.mk)) map.removeLayer(o.mk);
+    const p = tramPos(o.tr.pts, t);
+    if (p) { o.mk.setLatLng(p); if (!map.hasLayer(o.mk)) o.mk.addTo(map); } else if (map.hasLayer(o.mk)) { o.mk.closePopup(); map.removeLayer(o.mk); }
   }
   let waiting = 0;
   for (const [sid, mk] of Object.entries(stopMk)) {
-    const q = queues[sid]; let n = 0;
-    if (q && q.length && t >= q[0][0]) n = q[bsearch(q, t, 0)][1];
-    waiting += n;
-    mk.setRadius(5 + 2.2 * Math.sqrt(n));
-    mk.setTooltipContent(`${mk.meta.rid} · ${mk.meta.name} · 대기 ${n}명`);
+    const n = qAt(sid, t); waiting += n;
+    mk.setRadius(n ? 7 + 2.4 * Math.sqrt(n) : 6);
+    mk.setStyle(n ? {fillColor: qColor(n), fillOpacity: .8} : {fillColor: "#fff", fillOpacity: 1});
+    const lb = qLabel[sid];
+    if (n) { lb.setIcon(L.divIcon({className: "", iconSize: [20, 16], iconAnchor: [10, 8], html: `<div class="q">${n}</div>`})); if (!map.hasLayer(lb)) lb.addTo(map); }
+    else if (map.hasLayer(lb)) map.removeLayer(lb);
   }
   flashLayer.clearLayers();
-  let ok = 0, miss = 0;
-  for (const [ta, rid, good, load, td] of D.transfers) {
-    if (ta > t) continue;
-    if (good) ok++; else miss++;
-    if (t - ta < 90) {
-      const r = D.routes[rid];
-      L.marker([r.station.lat, r.station.lon], {icon: L.divIcon({className: "", iconSize: [120, 20], iconAnchor: [-8, 28],
-        html: `<span class="flash" style="background:${good ? "#1a9850" : "#d73027"}">${rid} ${good ? "환승 성공" : "트램 놓침"} · ${load}명</span>`})}).addTo(flashLayer);
+  let ok = 0, ng = 0, board = 0, seen = 0;
+  D.events.forEach((e, i) => {
+    const past = e[0] <= t;
+    logItems[i].classList.toggle("future", !past);
+    if (!past) return;
+    seen++;
+    if (e[1] === "ok") ok++; else if (e[1] === "miss") ng++; else if (e[1] === "board") board += e[3];
+    if ((e[1] === "ok" || e[1] === "miss") && t - e[0] < 90) {
+      const r = D.routes[e[4]];
+      L.marker([r.station.lat, r.station.lon], {interactive: false, icon: L.divIcon({className: "", iconSize: null, iconAnchor: [-10, 24],
+        html: `<span class="flash" style="background:${COLORS[e[1]]}">${e[4]} ${e[1] === "ok" ? "환승 성공" : "트램 놓침"}</span>`})}).addTo(flashLayer);
     }
+  });
+  $("k_run").textContent = `${running} / ${vehMk.length}`;
+  $("k_wait").textContent = `${waiting}명`; $("k_board").textContent = `${board}명`;
+  $("k_ok").textContent = ok; $("k_ng").textContent = ng;
+  $("logn").textContent = `${seen} / ${D.events.length}`;
+  const last = logItems[seen - 1]; if (last && playing) last.scrollIntoView({block: "nearest"});
+  if (openPop) {   // 열린 상세 정보는 시간에 맞춰 갱신
+    const m = openPop.kind === "stop" ? openPop.mk : openPop.o.mk;
+    if (m.isPopupOpen()) m.setPopupContent(openPop.kind === "stop" ? stopPopup(m.meta) : openPop.kind === "veh" ? vehPopup(openPop.o) : tramPopup(openPop.o));
+    else openPop = null;
   }
-  document.getElementById("count").textContent = `정류장 대기 ${waiting}명 · DRT 도착 ${ok + miss}회 (환승 성공 ${ok} / 트램 놓침 ${miss})`;
 }
 function frame(ts) {
   if (!playing) return;
-  if (lastFrame !== null) t = Math.min(D.t1, t + (ts - lastFrame) / 1000 * speed);
+  if (lastFrame !== null) cur = Math.min(D.t1, cur + (ts - lastFrame) / 1000 * speed);
   lastFrame = ts; draw();
-  if (t >= D.t1) { toggle(false); return; }
+  if (cur >= D.t1) { toggle(false); return; }
   requestAnimationFrame(frame);
 }
 function toggle(on) {
   playing = on ?? !playing; lastFrame = null;
-  document.getElementById("play").textContent = playing ? "❚❚ 멈춤" : "▶ 재생";
-  if (playing) { if (t >= D.t1) t = D.t0; requestAnimationFrame(frame); }
+  $("play").textContent = playing ? "❚❚ 일시정지" : "▶ 재생"; $("play").classList.toggle("on", playing);
+  if (playing) { if (cur >= D.t1) cur = D.t0; requestAnimationFrame(frame); }
 }
-document.getElementById("play").onclick = () => toggle();
-slider.oninput = () => { t = +slider.value; draw(); };
+function setT(t) { cur = Math.min(D.t1, Math.max(D.t0, t)); draw(); }
+$("play").onclick = () => toggle();
+$("rew").onclick = () => setT(D.t0);
+$("back").onclick = () => setT(cur - 60);
+$("fwd").onclick = () => setT(cur + 60);
+slider.oninput = () => setT(+slider.value);
 for (const b of document.querySelectorAll(".spd")) b.onclick = () => {
   speed = +b.dataset.v; document.querySelectorAll(".spd").forEach(x => x.classList.toggle("on", x === b));
 };
+window.addEventListener("resize", () => map.invalidateSize());
 draw();
 </script>

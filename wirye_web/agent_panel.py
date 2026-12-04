@@ -46,7 +46,7 @@ def render(height: int = 640):
             st.session_state.agent_messages = []
             st.rerun(scope="fragment")
 
-    box = st.container(height=height - 90, border=False)
+    box = st.container(height=height - 90, border=False, key="agent_box")
     with box:
         for m in msgs:
             with st.chat_message(m["role"]):

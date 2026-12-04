@@ -1,0 +1,23 @@
+[server]
+runOnSave = false
+
+[theme]
+base = "light"
+primaryColor = "#17334C"
+backgroundColor = "#F5F6F8"
+secondaryBackgroundColor = "#E9ECF0"
+textColor = "#1C2733"
+linkColor = "#337EAF"
+borderColor = "#D3D8DE"
+showWidgetBorder = true
+baseRadius = "2px"
+buttonRadius = "2px"
+baseFontSize = 14
+font = "'Pretendard Variable':https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+headingFontWeights = [700, 700, 700, 600, 600, 600]
+headingFontSizes = ["24px", "20px", "17px", "15px", "14px", "13px"]
+blueColor = "#337EAF"
+chartCategoricalColors = ["#337EAF", "#17334C", "#D9822B", "#5B8C5A", "#B5453A", "#7A6A9E", "#7F8A96"]
+dataframeBorderColor = "#D3D8DE"
+dataframeHeaderBackgroundColor = "#17334C"
+dataframeHeaderTextColor = "#FFFFFF"
