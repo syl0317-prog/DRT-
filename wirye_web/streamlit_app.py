@@ -21,6 +21,9 @@ page = st.navigation(
             st.Page("app_pages/demand.py", title="통행 수요", icon=":material/groups:"),
             st.Page("app_pages/smartcard.py", title="버스 이용 (스마트카드)", icon=":material/credit_card:"),
         ],
+        "AI": [
+            st.Page("app_pages/agent.py", title="AI 에이전트", icon=":material/smart_toy:"),
+        ],
         "정보": [
             st.Page("app_pages/sources.py", title="데이터 출처", icon=":material/info:"),
         ],

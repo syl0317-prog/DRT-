@@ -39,3 +39,6 @@ data/derived/new_route_settings/
 
 # 위례 스마트카드 집계 (이용 조건: 외부 공개 금지 · 공개 저장소라 집계값도 올리지 않음)
 data/processed/smartcard_wirye/
+
+# Streamlit 비밀값 (Qwen API 키 등)
+**/.streamlit/secrets.toml

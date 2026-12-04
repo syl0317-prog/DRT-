@@ -7,8 +7,8 @@ st.caption("이 웹이 읽는 파일과 출처, 다시 만드는 방법입니다
 rows = [
     ("버스·지하철 시간표", "data/processed/gtfs_wirye/", "국토교통부 TAGO 기반 전국 GTFS 통합본 2024 (CAMUS-LAB 배포)",
      "scripts/clip_gtfs_wirye.py", "출처 표기 필요. 평일·주말 구분 없는 대표일 시간표"),
-    ("위례선 트램 시간표", "data/processed/gtfs_tram_wirye/", "팀 가정 시간표, 본선 구간시간은 서울시 보도(2026-02)",
-     "scripts/build_tram_gtfs.py", "첫차·막차·배차 가정값, 지선 소요시간 추정값"),
+    ("위례선 트램 시간표", "data/processed/gtfs_tram_wirye/", "서울특별시 도시기반시설본부 문의 기반 가정값, 본선 구간시간은 서울시 보도(2026-02)",
+     "scripts/build_tram_gtfs.py", "공식 시간표 미발표. 첫차 06:00·막차 23:30·첨두 10분·비첨두 15분 가정, 지선 소요시간 추정"),
     ("통합 GTFS (버스+지하철+트램)", "data/processed/gtfs_wirye_tram/", "위 두 자료의 합본",
      "scripts/build_tram_gtfs.py", "git 추적 안 함 (크기 약 57MB)"),
     ("행정동 경계", "data/processed/wirye_admin_dongs.geojson", "행정동 경계 ver20230101",

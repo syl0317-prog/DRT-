@@ -12,7 +12,7 @@
 - data/processed/gtfs_wirye_tram/  위례 버스·지하철 + 트램 합본 (크므로 gitignore)
 
 규칙과 한계
-- 개통 전이라 공식 GTFS 가 없습니다. 시간표 전체가 가정값(assumption)입니다.
+- 개통 전이라 공식 시간표가 없습니다. 첫차·막차·배차는 서울특별시 도시기반시설본부 문의 기반 가정값입니다.
 - 본선 101 마천역 → 112 복정역은 구간 소요시간 근거(서울시 보도)가 있는 값으로 만듭니다.
 - 지선 108→109→110 은 구간 소요시간 출처가 없어 본선 평균 속도로 추정하고, 108↔110 셔틀(본선 열차 108 정차에 맞춤)로 가정합니다. 별도 노선 TRAM_WIRYE_BRANCH, 추정값.
 - 양방향을 만들고, 역방향은 같은 구간 시간을 거꾸로 씁니다.
@@ -225,10 +225,10 @@ def main() -> int:
     (TRAM_OUT / "build_report.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     (TRAM_OUT / "SOURCE.md").write_text(
         "# 위례선 트램 GTFS (가상 시간표)\n\n"
-        "개통 전이라 공식 GTFS 가 없어 팀 가정값으로 만든 시간표입니다. 실제 운행 시간표가 아닙니다.\n\n"
+        "개통 전이라 공식 시간표가 없어, 서울특별시 도시기반시설본부 문의를 바탕으로 한 가정값으로 만든 시간표입니다. 실제 운행 시간표가 아닙니다.\n\n"
         f"- 구간 소요시간: `{info['timetable_source']}` 본선 구간값 (전체 14분, 101→107 약 8분은 서울시 보도 2026-02 근거)\n"
         f"- 첫차 {info['first_departure']} · 막차 {info['last_departure']} · 첨두 {info['headway_peak_min']}분 "
-        f"({', '.join(info['peak_periods'])}) · 비첨두 {info['headway_off_peak_min']}분: 모두 assumption\n"
+        f"({', '.join(info['peak_periods'])}) · 비첨두 {info['headway_off_peak_min']}분: 서울특별시 도시기반시설본부 문의 기반 가정값\n"
         "- 정거장 좌표: `data/processed/wirye_tram_official_stations.geojson` (unverified)\n"
         "- 지선 108→109→110: 구간 소요시간 출처가 없어 본선 평균 속도로 추정, 108↔110 셔틀 가정 (estimated)\n"
         "- route_type=1 은 TAGO 코드의 도시철도 (국제 GTFS 의 0=트램은 TAGO 에서 시내버스)\n\n"
