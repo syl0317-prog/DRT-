@@ -1,9 +1,10 @@
-"""위례 DRT 운영 AI 에이전트: Qwen(OpenAI 호환 API) + 웹 계산 기능을 도구로 호출.
+"""위례 DRT 운영 AI 에이전트: LLM(Qwen 또는 OpenAI) + 웹 계산 기능을 도구로 호출.
 
-설정 (환경변수 또는 .streamlit/secrets.toml, 키는 git 에 올리지 않음)
-- DASHSCOPE_API_KEY : Alibaba Cloud Model Studio API 키 (지역별 키)
-- QWEN_BASE_URL     : https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-- QWEN_MODEL        : 기본 qwen3.7-flash
+설정 (환경변수, wirye_web/.streamlit/secrets.toml, 루트 .env 중 하나. 모두 git 제외)
+- OpenAI : OPENAI_API_KEY, OPENAI_MODEL (기본 gpt-5-mini)
+- Qwen   : DASHSCOPE_API_KEY, QWEN_BASE_URL
+           (https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1), QWEN_MODEL (기본 qwen3.7-flash)
+둘 다 있으면 Qwen 을 씀.
 
 에이전트는 읽기 전용입니다. 데이터를 바꾸거나 배차를 확정하지 않고, 숫자는 반드시 도구 결과로만 답합니다.
 """
@@ -21,6 +22,7 @@ import router as r
 import webdata as w
 
 DEFAULT_MODEL = "qwen3.7-flash"
+DEFAULT_OPENAI_MODEL = "gpt-5-mini"
 MAX_TOOL_ROUNDS = 6
 STATION_ROUTES = {"위례별": ["R01"], "위례역사공원": ["R02"], "복정": ["R03", "R04"]}
 SPEED_ALIAS = {"모형": "모형 그대로", "보통": "보통 날 (중앙값)", "느린": "느린 날 (하위 15%)"}
@@ -235,16 +237,40 @@ TOOL_SPECS = [
 
 
 # ------------------------------------------------------------------ 모델 호출
-def settings() -> dict:
+SETTING_NAMES = ("DASHSCOPE_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL")
+
+
+def _dotenv() -> dict:
+    """프로젝트 루트 .env (git 제외) 의 KEY=값 줄만 읽음."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
     vals = {}
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8"):
+            name, sep, val = line.strip().partition("=")
+            if sep and name.strip() in SETTING_NAMES:
+                vals[name.strip()] = val.strip().strip('"').strip("'")
+    return vals
+
+
+def settings() -> dict:
+    """Qwen(DashScope) 또는 OpenAI 키를 찾아 공급자를 정함. 우선순위: 환경변수 > secrets.toml > .env"""
+    vals = _dotenv()
     try:
         import streamlit as st
-        vals = {k: st.secrets.get(k) for k in ("DASHSCOPE_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL")}
-    except Exception:  # noqa: BLE001 - secrets.toml 이 없으면 환경변수만 씀
+        vals.update({k: st.secrets[k] for k in SETTING_NAMES if k in st.secrets})
+    except Exception:  # noqa: BLE001 - secrets.toml 이 없으면 환경변수·.env 만 씀
         pass
-    return dict(key=os.environ.get("DASHSCOPE_API_KEY") or vals.get("DASHSCOPE_API_KEY"),
-                base_url=os.environ.get("QWEN_BASE_URL") or vals.get("QWEN_BASE_URL"),
-                model=os.environ.get("QWEN_MODEL") or vals.get("QWEN_MODEL") or DEFAULT_MODEL)
+    get = lambda k: os.environ.get(k) or vals.get(k)  # noqa: E731
+    qwen_key, qwen_url, openai_key = get("DASHSCOPE_API_KEY"), get("QWEN_BASE_URL"), get("OPENAI_API_KEY")
+    # OpenAI 키(sk-proj-)를 DASHSCOPE_API_KEY 자리에 넣은 경우도 OpenAI 로 처리
+    if not openai_key and qwen_key and qwen_key.startswith("sk-proj-"):
+        openai_key, qwen_key = qwen_key, None
+    qwen_ok = bool(qwen_key and qwen_url and "<" not in qwen_url and "워크스페이스" not in qwen_url)
+    if qwen_ok:
+        return dict(provider="Qwen", key=qwen_key, base_url=qwen_url, model=get("QWEN_MODEL") or DEFAULT_MODEL, ready=True)
+    if openai_key:
+        return dict(provider="OpenAI", key=openai_key, base_url=None, model=get("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL, ready=True)
+    return dict(provider=None, key=None, base_url=None, model=None, ready=False)
 
 
 def run_tool(name: str, args: dict) -> dict:
@@ -264,15 +290,16 @@ def chat(history: list[dict], on_event: Callable[[str, dict], None] | None = Non
     cfg = settings()
     if client is None:
         from openai import OpenAI
-        if not cfg["key"] or not cfg["base_url"]:
-            raise RuntimeError("DASHSCOPE_API_KEY 와 QWEN_BASE_URL 이 설정되지 않았습니다.")
+        if not cfg["ready"]:
+            raise RuntimeError("OPENAI_API_KEY 또는 DASHSCOPE_API_KEY+QWEN_BASE_URL 이 설정되지 않았습니다.")
         client = OpenAI(api_key=cfg["key"], base_url=cfg["base_url"])
     model = model or cfg["model"]
+    # enable_thinking 은 Qwen 전용 옵션이라 OpenAI 에는 보내지 않음
+    extra = {"extra_body": {"enable_thinking": False}} if cfg.get("provider") == "Qwen" else {}
     messages = [{"role": "system", "content": SYSTEM_PROMPT}] + [dict(role=m["role"], content=m["content"]) for m in history]
     trace = []
     for _ in range(MAX_TOOL_ROUNDS):
-        resp = client.chat.completions.create(model=model, messages=messages, tools=TOOL_SPECS,
-                                              extra_body={"enable_thinking": False})
+        resp = client.chat.completions.create(model=model, messages=messages, tools=TOOL_SPECS, **extra)
         msg = resp.choices[0].message
         if not msg.tool_calls:
             return msg.content or "", trace

@@ -5,7 +5,7 @@ import streamlit as st
 
 import agent
 
-st.caption("운영자가 한국어로 물으면 Qwen 이 웹의 계산 기능(경로 비교, 도로 속도, 트램 시간표, 접근성, 버스 수요)을 도구로 불러 답합니다. "
+st.caption("운영자가 한국어로 물으면 AI(OpenAI 또는 Qwen)가 웹의 계산 기능(경로 비교, 도로 속도, 트램 시간표, 접근성, 버스 수요)을 도구로 불러 답합니다. "
            "숫자는 도구 결과로만 답하고, 예약·배차를 바꾸지 않는 읽기 전용입니다.")
 
 TOOL_LABEL = {"list_places": "장소 목록 조회", "compare_trip": "경로 비교", "route_speed": "노선 도로 속도 조회",
@@ -23,13 +23,10 @@ SUGGESTIONS = {
 }
 
 cfg = agent.settings()
-if not cfg["key"] or not cfg["base_url"]:
-    st.warning("Qwen API 가 설정되지 않았습니다. 아래처럼 설정한 뒤 웹을 다시 실행하세요.", icon=":material/key:")
-    st.code('$env:DASHSCOPE_API_KEY = "sk-..."\n'
-            '$env:QWEN_BASE_URL = "https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"\n'
-            ".\\.venv\\Scripts\\python.exe -m streamlit run wirye_web/streamlit_app.py --server.port 8502",
-            language="powershell")
-    st.caption("또는 wirye_web/.streamlit/secrets.toml 에 같은 이름으로 적어도 됩니다 (git 에 올리지 마세요). "
+if not cfg["ready"]:
+    st.warning("AI API 키가 설정되지 않았습니다. 프로젝트 폴더의 .env 에 아래 한 줄을 넣고 웹을 다시 실행하세요.", icon=":material/key:")
+    st.code("OPENAI_API_KEY=발급받은_API키", language="bash")
+    st.caption("wirye_web/.streamlit/secrets.toml 에 넣어도 됩니다 (둘 다 git 제외). Qwen 은 DASHSCOPE_API_KEY + QWEN_BASE_URL. "
                "키 없이도 아래 '도구 직접 실행'으로 에이전트가 쓰는 계산을 확인할 수 있습니다.")
     with st.expander("도구 직접 실행 (키 없이 확인)", icon=":material/build:"):
         name = st.selectbox("도구", list(agent.TOOLS), format_func=lambda n: f"{TOOL_LABEL.get(n, n)} ({n})", key="ag_tool")
@@ -46,7 +43,7 @@ if not cfg["key"] or not cfg["base_url"]:
                 st.error("JSON 형식이 맞지 않습니다.")
     st.stop()
 
-st.caption(f"모델: {cfg['model']}")
+st.caption(f"모델: {cfg['provider']} {cfg['model']}")
 if "agent_messages" not in st.session_state:
     st.session_state.agent_messages = []
 
