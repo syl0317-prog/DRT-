@@ -164,6 +164,19 @@ def departures(route_id: str, stop_id: str) -> pd.DataFrame:
                          "dep": sub["dep"].values})
 
 
+@st.cache_data(max_entries=300)
+def stop_departures(stop_id: str) -> pd.DataFrame:
+    """한 정류장에 서는 모든 노선의 출발 시각 (지도 클릭 패널용)."""
+    f = load_feed()
+    st_ = f["stop_times"]
+    sub = st_[st_["stop_id"] == stop_id].sort_values("dep")
+    labels = route_summary().set_index("route_id")[["노선", "수단"]]
+    sub = sub.join(labels, on="route_id")
+    return pd.DataFrame({"노선": sub["노선"].fillna(sub["route_id"]).values, "수단": sub["수단"].values,
+                         "행선지": sub["trip_headsign"].replace("", "-").values, "출발": sub["dep"].map(hhmm).values,
+                         "dep": sub["dep"].values, "route_id": sub["route_id"].values})
+
+
 @st.cache_data
 def drt_stops() -> pd.DataFrame:
     """캡스톤 DRT 정류장(R01 D01~D04, R02 V05~V08)과 트램 환승거점."""

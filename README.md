@@ -1,4 +1,28 @@
-## 통합 웹 팀원 실행 (Python 3.12)
+## 실무프로젝트 웹 (wirye_web, 현재 작업 중인 웹)
+
+브랜치 `feat/punctuality-r03-r04` 에 있습니다. 아래 `sewook31/app.py` 는 캡스톤 때 만든 이전 웹입니다.
+
+```powershell
+git fetch origin
+git checkout feat/punctuality-r03-r04
+git pull
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+위례 GTFS(버스·지하철+트램 합본)는 `data/processed/gtfs_wirye_tram/` 에 들어 있어 따로 만들 필요 없습니다.
+(다시 만들 때: CAMUS-LAB/GTFS-2024 의 `GTFS_Korea_2024.zip` → `scripts/clip_gtfs_wirye.py --zip <경로>` → `scripts/build_tram_gtfs.py`)
+
+웹 실행
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run wirye_web/streamlit_app.py --server.port 8502
+```
+
+- AI 에이전트: 프로젝트 폴더 `.env` 에 `OPENAI_API_KEY=키` 한 줄 (키는 메신저로 받기, git·노션에 적지 않기)
+- 버스 이용(스마트카드) 화면: 조교님 제공 원본을 `data/raw/smartcard/` 에 두고 `scripts/build_smartcard_demand.py` 실행 (외부 공유 금지)
+
+---
+
+## 통합 웹 팀원 실행 (캡스톤 이전 웹, Python 3.12)
 
 별도 데이터 수집이나 API 키 없이 실행하려면 [팀원 실행 안내](docs/team_quickstart.md)를 따르세요. 최초 실행 전 예약 없는 R02 초기 데이터를 생성합니다. 기존 SQLite는 보존합니다.
 

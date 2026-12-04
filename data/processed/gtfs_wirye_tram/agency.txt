@@ -1,0 +1,3 @@
+agency_id,agency_name,agency_url,agency_timezone
+A1,KTDB,http://www.ktdb.go.kr/,Asia/Seoul
+WIRYE_TRAM,위례선 트램(가상 시간표),https://www.seoul.go.kr/,Asia/Seoul
