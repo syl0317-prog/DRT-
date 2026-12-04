@@ -13,6 +13,8 @@ import webdata as w
 from views import access, common, demand, journey, network, smartcard, speed
 
 st.set_page_config(page_title="위례 교통망 분석", page_icon=":material/tram:", layout="wide")
+# 위쪽 기본 여백을 줄여 지도·패널이 한 화면에 들어오게 함
+st.html("<style>[data-testid='stMainBlockContainer']{padding-top:4.2rem;padding-bottom:0.5rem}</style>")
 
 MODES = {
     ":material/map: 교통망": network,

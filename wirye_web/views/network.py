@@ -68,9 +68,52 @@ def _upcoming(dep, t0, minutes=60):
     return dep[(dep["dep"] >= t0) & (dep["dep"] < t0 + minutes * 60)]
 
 
+@st.cache_data
+def key_results() -> dict:
+    """첫 화면 핵심 결과 3개 (결과 파일에서 계산)."""
+    out = {}
+    try:
+        acc = w.load_access()["summary"]
+        out["rq1"] = (acc["by_dong"]["하남시 위례동"]["tram_walk_over_1000m"], acc["population_share_tram_walk_over"]["m700"])
+    except (w.MissingData, KeyError):
+        pass
+    try:
+        f = w.load_speed()["factors"]
+        peak = f[f["시각"].isin([7, 8, 17, 18])]
+        need = peak.groupby("route_id")["추가여유_85퍼센트_분"].max()
+        out["rq3"] = (int((need > 3).sum()), len(need), need.max())
+    except (w.MissingData, KeyError):
+        pass
+    path = w.PROC / "rq2_batch_summary.csv"
+    if path.exists():
+        d = pd.read_csv(path, encoding="utf-8-sig")
+        d = d[(d["목적지"] == "지하철 · 복정역") & (d["시나리오"] == "보통 날 (중앙값)") & (d["여유"] == 3.0)]
+        if len(d):
+            out["rq2"] = (int((d["단축"] > 0.05).sum()), len(d), d["단축"].max())
+    return out
+
+
 def _overview():
     rs = w.route_summary()
     drt = router.drt_legs()
+    st.markdown("##### 위례선 트램 + DRT 연계 분석")
+    st.caption("트램역까지 걷기 먼 곳에 DRT를 붙이면 통행시간과 환승이 어떻게 달라지는지 보는 웹입니다. "
+               "위쪽 버튼으로 주제를 바꾸면 지도와 이 패널이 함께 바뀝니다.")
+    k = key_results()
+    lines = []
+    if "rq1" in k:
+        lines.append(f":material/directions_walk: <b>트램 사각지대</b> · 하남 위례동 주민 <b>{k['rq1'][0]:.1%}</b>가 트램역 1km 밖 "
+                     f"(위례 전체 {k['rq1'][1]:.1%}가 700m 밖)")
+    if "rq3" in k:
+        lines.append(f":material/speed: <b>환승 여유</b> · 막히는 날 DRT {k['rq3'][1]}개 노선 중 <b>{k['rq3'][0]}개</b>는 "
+                     f"기본 여유 3분으로 부족 (최대 {k['rq3'][2]:.1f}분 더 필요)")
+    if "rq2" in k:
+        lines.append(f":material/route: <b>통행시간</b> · 복정역 출근, 출발지 {k['rq2'][1]}곳 중 <b>{k['rq2'][0]}곳</b>이 "
+                     f"DRT로 빨라짐 (최대 {k['rq2'][2]:.1f}분)")
+    if lines:
+        with st.container(border=True):
+            for line in lines:
+                st.markdown(line, unsafe_allow_html=True)
     with st.container(horizontal=True):
         st.metric("위례 경유 노선", f"{int((rs['위례정류장'] > 0).sum())}개", border=True)
         st.metric("위례 안 정류장", f"{len(w.wirye_stop_ids())}곳", border=True)
@@ -107,15 +150,20 @@ def _drt(stop_id, t0):
     r = drt[drt["stop_id"] == stop_id].iloc[0]
     st.subheader(f":material/airport_shuttle: {r.stop_name}", anchor=False)
     st.caption(f"DRT {r.route_id} · 환승역 {r.destination_name}")
-    rows = [dict(도로상황=label, 차내시간_분=round(r.ride_min * router.speed_factor(r.route_id, t0, label)[1], 1))
-            for label in router.SPEED_SCENARIOS]
-    st.dataframe(pd.DataFrame(rows), hide_index=True,
+    rides = {label: r.ride_min * router.speed_factor(r.route_id, t0, label)[1] for label in router.SPEED_SCENARIOS}
+    st.dataframe(pd.DataFrame([dict(도로상황=k, 차내시간_분=round(v, 1)) for k, v in rides.items()]), hide_index=True,
                  column_config={"차내시간_분": st.column_config.NumberColumn("차내시간(분)", format="%.1f")})
-    arrive = t0 + r.ride_min * 60
+    road = st.segmented_control("도로 상황", list(rides), default="보통 날 (중앙값)", key="net_drt_road") or "보통 날 (중앙값)"
+    arrive = t0 + rides[road] * 60
     trams = w.stop_departures(r.tram_stop)
-    trams = trams[trams["route_id"].isin(TRAM) & (trams["dep"] >= arrive)].head(6)
-    st.markdown(f"**지금 타면 {w.hhmm(arrive)} 도착 (모형 기준) → 탈 수 있는 트램**")
-    st.dataframe(trams[["출발", "행선지"]], hide_index=True)
+    # 환승역에서 실제로 탈 수 있는 차만: 그 역이 종점인 차(행선지 = 환승역)는 내리는 차라 뺌
+    station = r.destination_name.removesuffix("역")
+    trams = trams[trams["route_id"].isin(TRAM) & (trams["dep"] >= arrive)
+                  & ~trams["행선지"].str.removesuffix("역").eq(station)].head(6)
+    st.markdown(f"**{w.hhmm(t0)}에 타면 {r.destination_name} {w.hhmm(arrive)} 도착 → 탈 수 있는 트램**")
+    trams = trams.assign(기다림=((trams["dep"] - arrive) / 60).round(1))
+    st.dataframe(trams[["출발", "행선지", "기다림"]], hide_index=True,
+                 column_config={"기다림": st.column_config.NumberColumn("기다림(분)", format="%.1f")})
     st.caption("정류장 좌표는 캡스톤 노선 설계의 후보 위치(현장 확인 필요)입니다.")
 
 

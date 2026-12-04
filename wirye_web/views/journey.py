@@ -51,7 +51,7 @@ def run():
     with scroll_panel():
         st.caption("① 현행(걷기+버스·지하철·트램) vs ② DRT 포함(현행과 'DRT→트램 환승' 중 빠른 쪽)")
         with st.form("jr_form", border=True):
-            o_label = st.selectbox("출발지", ori["label"], index=int((ori["label"] == "단지 · e편한세상 테라스위례").idxmax()),
+            o_label = st.selectbox("출발지", ori["label"], index=int((ori["label"] == "단지 · 위례센트럴자이").idxmax()),
                                    key="jr_origin")
             d_default = dst.index[dst["label"] == "지하철 · 복정역"]
             d_label = st.selectbox("목적지", dst["label"], index=int(d_default[0]) if len(d_default) else 0, key="jr_dest")

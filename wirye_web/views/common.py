@@ -6,7 +6,7 @@ import streamlit as st
 
 import webdata as w
 
-MAP_H = 720
+MAP_H = 580   # 노트북(높이 900px 안팎) 한 화면에 들어가도록
 CENTER = (37.4745, 127.141)
 ZOOM = 14
 DRT_COLORS = {"R01": "red", "R02": "orange", "R03": "green", "R04": "blue"}
