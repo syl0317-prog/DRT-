@@ -10,7 +10,7 @@ from streamlit_folium import st_folium
 
 import agent_panel
 import webdata as w
-from views import access, common, demand, journey, network, smartcard, speed
+from views import access, common, demand, journey, network, simulation, smartcard, speed
 
 st.set_page_config(page_title="위례 교통망 분석", page_icon=":material/tram:", layout="wide")
 # 위쪽 기본 여백을 줄여 지도·패널이 한 화면에 들어오게 함
@@ -23,6 +23,7 @@ MODES = {
     ":material/speed: 도로 속도": speed,
     ":material/groups: 통행 수요": demand,
     ":material/credit_card: 버스 이용": smartcard,
+    ":material/play_circle: DRT 시뮬레이션": simulation,
     ":material/smart_toy: AI 에이전트": None,
 }
 
@@ -47,10 +48,13 @@ with right:
         groups = view.run()
 
 with left:
-    if view is network:
-        network.controls()
-    st_folium(common.base_map(), height=common.MAP_H, use_container_width=True,
-              feature_group_to_add=groups or None, returned_objects=["last_object_clicked"], key="main_map")
+    if isinstance(groups, tuple) and groups[0] == "html":   # 시뮬레이션: 재생 지도
+        st.iframe(groups[1], height=common.MAP_H + 10)   # 우리 파일로 만든 HTML 만 넣음
+    else:
+        if view is network:
+            network.controls()
+        st_folium(common.base_map(), height=common.MAP_H, use_container_width=True,
+                  feature_group_to_add=groups or None, returned_objects=["last_object_clicked"], key="main_map")
 
 # 라이선스상 출처 표기
 st.caption("출처: 국토교통부 TAGO GTFS 2024(CAMUS-LAB) · CAMUS Lab Road Network ETA(KTDB 2024, CC BY-NC 4.0) · "

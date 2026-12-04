@@ -1,0 +1,136 @@
+<!-- DRT 시뮬레이션 재생 지도. Python(views/simulation.py)이 __DATA__ 자리에 JSON 을 넣습니다. -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  body { margin: 0; font-family: "Pretendard", "Malgun Gothic", sans-serif; }
+  #bar { display: flex; align-items: center; gap: 8px; padding: 6px 4px; font-size: 13px; flex-wrap: wrap; }
+  #bar button { border: 1px solid #ccc; background: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; font-size: 13px; }
+  #bar button.on { background: #ff4b4b; color: #fff; border-color: #ff4b4b; }
+  #clock { font-weight: 700; font-size: 16px; min-width: 70px; }
+  #slider { flex: 1; min-width: 160px; }
+  #count { color: #444; }
+  #map { width: 100%; border-radius: 8px; }
+  .veh { border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 22px;
+         border: 2px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.5); }
+  .flash { font-size: 12px; font-weight: 700; padding: 2px 6px; border-radius: 10px; color: #fff; white-space: nowrap; }
+</style>
+<div id="bar">
+  <button id="play">▶ 재생</button>
+  <span>속도</span>
+  <button class="spd" data-v="30">×30</button><button class="spd on" data-v="60">×60</button><button class="spd" data-v="120">×120</button>
+  <span id="clock">--:--</span>
+  <input id="slider" type="range">
+  <span id="count"></span>
+</div>
+<div id="map"></div>
+<script>
+const D = __DATA__;
+document.getElementById("map").style.height = (D.height - 46) + "px";
+const map = L.map("map", {zoomControl: true}).setView(D.center, D.zoom);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap contributors"}).addTo(map);
+L.geoJSON(D.dongs, {style: {color: "#555", weight: 1.5, fill: false}}).addTo(map);
+for (const t of D.tramLines) L.polyline(t.path, {color: t.color, weight: 6, opacity: .85}).addTo(map);
+for (const s of D.tramStops) L.circleMarker(s, {radius: 5, color: "#7b2d8e", weight: 2, fillColor: "#fff", fillOpacity: 1}).addTo(map);
+
+// 노선 경로·정류장
+const stopMk = {};
+for (const [rid, r] of Object.entries(D.routes)) {
+  L.polyline(r.path, {color: r.color, weight: 4, opacity: .55, dashArray: "6 4"}).addTo(map);
+  for (const s of r.stops) {
+    stopMk[s.id] = L.circleMarker([s.lat, s.lon], {radius: 5, color: r.color, weight: 2, fillColor: r.color, fillOpacity: .35})
+      .bindTooltip(`${rid} · ${s.name}`).addTo(map);
+    stopMk[s.id].meta = {name: s.name, rid};
+  }
+}
+
+// 위치 보간 도구
+function bsearch(a, x, key) { let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if ((key ? a[m][key] : a[m]) <= x) lo = m; else hi = m - 1; } return lo; }
+function along(r, m) {
+  const i = Math.min(bsearch(r.path_m, m), r.path.length - 2), a = r.path_m[i], b = r.path_m[i + 1];
+  const f = b > a ? Math.min(Math.max((m - a) / (b - a), 0), 1) : 0;
+  return [r.path[i][0] + (r.path[i + 1][0] - r.path[i][0]) * f, r.path[i][1] + (r.path[i + 1][1] - r.path[i][1]) * f];
+}
+function kfAt(kf, t) {   // [t, pos, load]
+  if (t <= kf[0][0]) return [kf[0][1], 0];
+  if (t >= kf[kf.length - 1][0]) return [kf[kf.length - 1][1], 0];
+  let i = 0; while (i < kf.length - 1 && kf[i + 1][0] <= t) i++;
+  const a = kf[i], b = kf[i + 1], f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0;
+  return [a[1] + (b[1] - a[1]) * f, a[2]];
+}
+
+// DRT 차량
+const vehMk = D.vehicles.map(v => {
+  const r = D.routes[v.route];
+  const icon = n => L.divIcon({className: "", iconSize: [26, 26], html: `<div class="veh" style="background:${r.color};width:22px;height:22px">${n}</div>`});
+  const mk = L.marker(along(r, v.kf[0][1]), {icon: icon(0), zIndexOffset: 1000}).bindTooltip(`${v.route} 차량 ${v.veh + 1}`).addTo(map);
+  return {v, r, mk, icon, last: -1};
+});
+// 트램
+const tramMk = D.trams.map(tr => ({tr, mk: L.circleMarker(tr[0].slice(1), {radius: 7, color: "#fff", weight: 2, fillColor: "#7b2d8e", fillOpacity: 1}).bindTooltip("트램 (가정 시간표)")}));
+function tramPos(tr, t) {
+  if (t < tr[0][0] || t > tr[tr.length - 1][0]) return null;
+  const i = Math.min(bsearch(tr, t, 0), tr.length - 2), a = tr[i], b = tr[i + 1], f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0;
+  return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+// 정류장 대기열: stop -> [[t, n], ...]
+const queues = {}; for (const [t, sid, n] of D.queues) (queues[sid] = queues[sid] || []).push([t, n]);
+for (const q of Object.values(queues)) q.sort((a, b) => a[0] - b[0]);
+// 환승 표시
+const flashLayer = L.layerGroup().addTo(map);
+
+let t = D.t0, playing = false, speed = 60, lastFrame = null;
+const slider = document.getElementById("slider"); slider.min = D.t0; slider.max = D.t1; slider.value = D.t0;
+const hhmm = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`; };
+
+function draw() {
+  document.getElementById("clock").textContent = hhmm(t);
+  slider.value = t;
+  for (const o of vehMk) {
+    const [pos, load] = kfAt(o.v.kf, t);
+    o.mk.setLatLng(along(o.r, pos));
+    if (load !== o.last) { o.mk.setIcon(o.icon(load)); o.last = load; }
+  }
+  for (const o of tramMk) {
+    const p = tramPos(o.tr, t);
+    if (p) { o.mk.setLatLng(p); if (!map.hasLayer(o.mk)) o.mk.addTo(map); } else if (map.hasLayer(o.mk)) map.removeLayer(o.mk);
+  }
+  let waiting = 0;
+  for (const [sid, mk] of Object.entries(stopMk)) {
+    const q = queues[sid]; let n = 0;
+    if (q && q.length && t >= q[0][0]) n = q[bsearch(q, t, 0)][1];
+    waiting += n;
+    mk.setRadius(5 + 2.2 * Math.sqrt(n));
+    mk.setTooltipContent(`${mk.meta.rid} · ${mk.meta.name} · 대기 ${n}명`);
+  }
+  flashLayer.clearLayers();
+  let ok = 0, miss = 0;
+  for (const [ta, rid, good, load, td] of D.transfers) {
+    if (ta > t) continue;
+    if (good) ok++; else miss++;
+    if (t - ta < 90) {
+      const r = D.routes[rid];
+      L.marker([r.station.lat, r.station.lon], {icon: L.divIcon({className: "", iconSize: [120, 20], iconAnchor: [-8, 28],
+        html: `<span class="flash" style="background:${good ? "#1a9850" : "#d73027"}">${rid} ${good ? "환승 성공" : "트램 놓침"} · ${load}명</span>`})}).addTo(flashLayer);
+    }
+  }
+  document.getElementById("count").textContent = `정류장 대기 ${waiting}명 · DRT 도착 ${ok + miss}회 (환승 성공 ${ok} / 트램 놓침 ${miss})`;
+}
+function frame(ts) {
+  if (!playing) return;
+  if (lastFrame !== null) t = Math.min(D.t1, t + (ts - lastFrame) / 1000 * speed);
+  lastFrame = ts; draw();
+  if (t >= D.t1) { toggle(false); return; }
+  requestAnimationFrame(frame);
+}
+function toggle(on) {
+  playing = on ?? !playing; lastFrame = null;
+  document.getElementById("play").textContent = playing ? "❚❚ 멈춤" : "▶ 재생";
+  if (playing) { if (t >= D.t1) t = D.t0; requestAnimationFrame(frame); }
+}
+document.getElementById("play").onclick = () => toggle();
+slider.oninput = () => { t = +slider.value; draw(); };
+for (const b of document.querySelectorAll(".spd")) b.onclick = () => {
+  speed = +b.dataset.v; document.querySelectorAll(".spd").forEach(x => x.classList.toggle("on", x === b));
+};
+draw();
+</script>
