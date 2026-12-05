@@ -8,7 +8,7 @@ import streamlit as st
 
 import router
 import webdata as w
-from views.common import DRT_COLORS, DRT_HEX, TRAM, chart, dist_m, header, legend, metrics, note, scroll_panel, section, table, tram_points
+from views.common import DRT_COLORS, DRT_HEX, TRAM, chart, drt_geometry, dist_m, header, legend, metrics, note, scroll_panel, section, table, tram_points
 
 CLICK_TOL_M = 35
 LAYERS = ["DRT 정류장", "버스 정류장", "버스 노선"]
@@ -120,10 +120,14 @@ def _overview():
     note("지도에서 트램역 · DRT 정류장 · 버스 정류장을 누르면 시간표와 연결 정보가 이 패널에 나옵니다.")
 
 
+def _clear_selection():
+    st.session_state.net_selected = None
+    st.session_state.map_focus = None
+    st.session_state.search_box = None
+
+
 def _back():
-    if st.button("개요로 돌아가기", icon=":material/arrow_back:", type="tertiary", key="net_clear"):
-        st.session_state.net_selected = None
-        st.rerun()
+    st.button("개요로 돌아가기", icon=":material/arrow_back:", type="tertiary", key="net_clear", on_click=_clear_selection)
 
 
 def _tram(stop_id, name, t0):
@@ -175,6 +179,44 @@ def _bus(stop_id, name, t0):
     st.dataframe(_upcoming(dep, t0)[["출발", "노선", "행선지"]], hide_index=True, height=300)
 
 
+def _apt(name):
+    try:
+        a = w.load_access()["apartments"]
+    except w.MissingData:
+        st.caption("접근성 자료가 없습니다.")
+        return
+    r = a[a["단지명"] == name].iloc[0]
+    header(f"단지 · {name}", f"{int(r.세대수):,}세대" if pd.notna(r.세대수) else None)
+    section("가장 가까운 정류장까지 걷는 거리", "OpenStreetMap 보행망")
+    rows = [dict(구분=k, 정류장=r[f"{k}_가장가까운"], 거리=f"{r[f'{k}_보행m']:.0f} m", 시간=f"{r[f'{k}_보행분']:.1f}분")
+            for k in ("트램역", "DRT정류장", "버스정류장") if f"{k}_보행m" in r and pd.notna(r[f"{k}_보행m"])]
+    table(pd.DataFrame(rows))
+    note("보행 1.2 m/s 가정. 단지 좌표는 OpenStreetMap 매칭값(일부 현장 검증 필요).")
+
+
+def _route(rid, name):
+    if rid in DRT_HEX:
+        drt = router.drt_legs()
+        g = drt[drt["route_id"] == rid]
+        geo = drt_geometry().get(rid, {})
+        header(f"DRT {rid}", f"환승역 {g['destination_name'].iat[0]} · 도로 {geo.get('path_m', [0])[-1]:,.0f} m · 정류장 {len(g)}곳")
+        section("정류장 순서", "차내시간은 모형값")
+        table(g[["stop_name", "ride_min"]].rename(columns={"stop_name": "정류장", "ride_min": "환승역까지(분)"}),
+              fmt={"환승역까지(분)": ".1f"})
+        note("정류장 좌표는 캡스톤 노선 설계의 후보 위치(현장 확인 필요)입니다.")
+        return
+    rs = w.route_summary().set_index("route_id")
+    r = rs.loc[rid]
+    header(f"{r.수단} · {r.노선}", "트램 시간표는 가정값" if rid in TRAM else "GTFS 2024")
+    metrics([("하루 운행", f"{int(r.하루운행)}회"), ("첫차 · 막차", f"{r.첫차} · {r.막차}"),
+             ("출근 첨두 배차", f"{r.출근첨두_배차분:.0f}분" if pd.notna(r.출근첨두_배차분) else "-"),
+             ("위례 안 정류장", f"{int(r.위례정류장)}곳")])
+    section("정류장 순서")
+    stops = w.route_stops(rid)
+    st.dataframe(stops[["stop_name"]].rename(columns={"stop_name": "정류장"}).assign(위례=stops["위례"].map({True: "위례", False: ""})),
+                 hide_index=True, height=260)
+
+
 def run():
     fg, points = layer()
     handle_click(points)
@@ -193,6 +235,10 @@ def run():
             _tram(sid, name, t0)
         elif kind == "drt":
             _drt(sid, t0)
+        elif kind == "apt":
+            _apt(sid)
+        elif kind == "route":
+            _route(sid, name)
         else:
             _bus(sid, name, t0)
     return [fg]

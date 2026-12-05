@@ -6,7 +6,10 @@ import streamlit as st
 
 import router
 import webdata as w
-from views.common import DRT_COLORS, DRT_HEX, chart, header, scroll_panel, section, table
+from views.common import DRT_COLORS, DRT_HEX, chart, header, legend, note, route_geometry, scroll_panel, section, table
+
+
+SPEED_BINS = [(15, "#B5453A", "15 km/h 미만"), (20, "#E08A3C", "15~20"), (25, "#E3C44A", "20~25"), (10**9, "#4F9A5E", "25 km/h 이상")]
 
 
 def run():
@@ -24,6 +27,15 @@ def run():
                "느린 날 = VIEW-T 2025-12 하위 15%. 캡스톤 OSRM 모형 대비 배수가 혼잡계수 k.")
         pick = st.segmented_control("노선", ["전체"] + routes, default="전체", key="sp_route") or "전체"
         show = routes if pick == "전체" else [pick]
+        section("시간대별 도로 혼잡 지도", "분석 기준 시간대 · 실시간 아님")
+        hours = sorted(f["시각"].unique())
+        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+        hour = c1.select_slider("시각", hours, value=8 if 8 in hours else hours[0], format_func=lambda h: f"{h:02d}시", key="sp_hour")
+        day = c2.segmented_control("도로 상황", ["보통 날", "느린 날"], default="보통 날", key="sp_day") or "보통 날"
+        legend([(c, t) for _, c, t in SPEED_BINS], shape="ln")
+        note("지도 노선 색 = 그 시각 DRT 노선 평균 주행속도(km/h). 보통 날 KTDB 2024 시간대 중앙값, 느린 날 VIEW-T 하위 15% "
+             "(07·08·17·18시만, 그 밖은 보통 날과 같음).")
+
         section("첨두 차내시간", "07·08·17·18시 중 최대, 보통 날")
         rows = []
         for rid in show:
@@ -68,6 +80,20 @@ def run():
                         "- 정차시간 제외 (경로 비교에서는 중간 정차를 더함)")
 
     fg = folium.FeatureGroup(name="DRT 노선")
+    length = cov.set_index("route_id")["노선길이_m"]
+    for rid in show:
+        row = f[(f["route_id"] == rid) & (f["시각"] == hour)]
+        if row.empty:
+            continue
+        row = row.iloc[0]
+        mins = row["보통날소요_분"] if day == "보통 날" else row["느린날소요_분"]
+        kmh = length[rid] / 1000 / (mins / 60) if mins else None
+        color = next(c for lim, c, _ in SPEED_BINS if kmh is None or kmh < lim)
+        path = route_geometry(rid)
+        folium.PolyLine(path, color="#ffffff", weight=11, opacity=0.9).add_to(fg)
+        folium.PolyLine(path, color=color, weight=7, opacity=0.95,
+                        tooltip=f"DRT {rid} · {hour:02d}시 {day} · 평균 {kmh:.1f} km/h · 차내 {mins:.1f}분 (혼잡계수 "
+                                f"{row['k_보통날'] if day == '보통 날' else row['k_느린날']:.2f})").add_to(fg)
     drt = router.drt_legs()
     for x in drt[drt["route_id"].isin(show)].itertuples():
         folium.Marker([x.latitude, x.longitude], tooltip=f"DRT {x.route_id} · {x.stop_name} → {x.destination_name} "

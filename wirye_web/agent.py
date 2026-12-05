@@ -33,6 +33,10 @@ SYSTEM_PROMPT = """너는 위례신도시 트램 연계 DRT 운영·계획 담�
 - 너는 읽기 전용이다. 예약·배차를 확정하거나 데이터를 바꾸지 않는다. 운영 조정은 '제안'으로만 말한다.
 - 노선: R01→위례별역, R02→위례역사공원역, R03·R04→복정역. 위례중앙광장역은 차량 접근이 안 돼 DRT 환승역이 아니다.
 - 사용자가 장소를 대충 말하면 list_places 로 정확한 이름을 찾은 뒤 쓴다.
+- 시뮬레이션 수치는 기본 운행 변동 ±20%(현실) 기준. ±10%는 이상적 조건이라 환승 성공 100%에 가까운 상한값임을 밝힌다.
+- 운영 개선안을 물으면 simulate_drt 로 현재 조건과 바꾼 조건(차량 대수, 환승 여유, 시간표 기준 등)을 각각 돌려 비교하고, 수치 근거와 함께 제안한다.
+- 교통카드(스마트카드) 자료는 외부 전송 금지라 수치를 받을 수 없다. 물으면 웹의 '교통카드 이용' 화면에서 보라고 안내한다.
+- 시뮬레이션 결과는 추정값이고 1회 재생이 아니라 30회 평균이라는 점을 구분해 말한다.
 - 답은 한국어로, 핵심 숫자 먼저, 3~6문장 또는 짧은 표로 간결하게 한다."""
 
 
@@ -157,18 +161,40 @@ def tram_access(dong: str | None = None) -> dict:
 
 
 def bus_demand(route_id: str | None = None, shift_share: float = 0.3) -> dict:
-    try:
-        sc = w.load_smartcard()
-    except w.MissingData:
-        return dict(오류="스마트카드 자료가 이 PC 에 없습니다 (외부 공개 금지 자료)")
-    fl = sc["fleet"]
-    fl = fl[(fl["전환율"] - shift_share).abs() < 1e-9]
-    if route_id:
-        fl = fl[fl["route_id"] == route_id.upper()]
-    s = sc["summary"]
-    return dict(평일_통행=s["trips_per_weekday"], 지하철포함_비율=s.get("subway_trip_share"), 트램역주변_도착비율=s["tram_area_share"],
-                교통약자비율=s["weak_user_share"], 필요차량=fl.to_dict("records"),
-                참고="2024-05-20~24 평일 위례 내부 버스·지하철 통행(교통카드). 외부 공유 금지 자료라 답변을 밖으로 옮기지 말 것")
+    """교통카드(스마트카드) 수요는 외부 공유 금지 자료라 LLM(외부 API)으로 값을 보내지 않음."""
+    return dict(차단="교통카드 이용내역은 이용 조건상 외부 전송이 금지되어 AI 에게 수치를 보내지 않습니다.",
+                안내="수요·필요 차량은 웹의 '교통카드 이용' 화면에서 직접 확인하세요. 공개 자료 기반 수요로는 simulate_drt 를 쓸 수 있습니다.")
+
+
+def simulate_drt(window: str = "출근", road_day: str = "보통 날", plan_day: str = "보통 날", buffer_min: float = 3.0,
+                 vehicles: int = 1, usage_rate: float = 0.004, variation: float = 0.20) -> dict:
+    """DRT 시뮬레이션 30회 반복 (공개 추정 수요만 사용, 스마트카드 수요는 쓰지 않음).
+    variation = 운행마다 차내시간 변동 폭 (0.10 이상적·상한값, 0.20 현실, 0.30 편차 큼)."""
+    import sim
+    try:                                   # 웹 안에서는 캐시된 입력을 재사용
+        from views.simulation import inputs
+        inp = inputs()
+    except Exception:  # noqa: BLE001 - 웹 밖(테스트)에서는 직접 불러옴
+        inp = sim.load_inputs()
+    h0, h1 = (17, 19) if "퇴근" in str(window) else (7, 9)
+    day = "느린 날" if "느린" in str(road_day) else "보통 날"
+    plan = "느린 날" if "느린" in str(plan_day) else "보통 날"
+    vehicles = max(1, min(int(vehicles), 3))
+    buffer_min = max(1.0, min(float(buffer_min), 10.0))
+    usage_rate = max(0.001, min(float(usage_rate), 0.010))
+    variation = max(0.05, min(float(variation), 0.40))
+    p = sim.Params(start_h=h0, end_h=h1, day=day, plan_day=plan, buffer_min=buffer_min,
+                   vehicles={rid: vehicles for rid in inp["routes"]}, capacity=11, demand=sim.public_demand(inp, usage_rate),
+                   trip_sigma=variation)
+    res = sim.run(inp, p, reps=30)
+    m, sd = res["mean"], res["sd"]
+    keep = ["환승성공률", "평균대기_분", "트램까지_분", "운행", "트램놓친_운행", "평균재차", "미수송"]
+    routes = res["routes"].set_index("노선")[keep].round(3).reset_index().to_dict("records")
+    return dict(조건=dict(시간대=f"{h0:02d}~{h1:02d}시", 실제도로=day, 시간표기준=plan, 환승여유_분=buffer_min,
+                         노선당차량=vehicles, 이용률=usage_rate, 운행변동=f"±{variation:.0%}",
+                         수요="공개 추정(격자 인구 기반)"),
+                반복=30, 평균={k: round(m[k], 3) for k in keep}, 표준편차={k: round(sd[k], 3) for k in keep}, 노선별=routes,
+                참고="시뮬레이션 추정값. 트램 시간표는 가정값, 정류장 좌표는 후보 위치. 운행 변동 ±10%는 이상적 조건의 상한값")
 
 
 def batch_compare(destination: str = "복정역", window: str = "출근", buffer_min: float = 3.0, road_speed: str = "보통 날") -> dict:
@@ -199,7 +225,8 @@ def batch_compare(destination: str = "복정역", window: str = "출근", buffer
 
 TOOLS: dict[str, Callable] = dict(list_places=list_places, compare_trip=compare_trip, route_speed=route_speed,
                                   transfer_check=transfer_check, tram_departures=tram_departures,
-                                  tram_access=tram_access, bus_demand=bus_demand, batch_compare=batch_compare)
+                                  tram_access=tram_access, bus_demand=bus_demand, batch_compare=batch_compare,
+                                  simulate_drt=simulate_drt)
 
 
 def _fn(name, desc, props, required=()):
@@ -227,7 +254,16 @@ TOOL_SPECS = [
         {"station": {"type": "string"}, "start": TIME, "end": TIME}, ["station"]),
     _fn("tram_access", "행정동·단지별 트램역까지 보행 접근성 (700m·1km 밖 인구 비율, 먼 단지)",
         {"dong": {"type": "string", "description": "송파·하남·성남 위례동 중 하나, 생략하면 전체"}}),
-    _fn("bus_demand", "스마트카드 기반 위례 평일 버스·지하철 수요와 DRT 노선별 필요 차량 대수",
+    _fn("simulate_drt", "DRT 운영 시뮬레이션 30회 반복: 환승 성공률·정류장 대기·트램 놓친 운행·재차를 평균과 표준편차로 돌려줌. "
+        "운영 개선안을 낼 때 조건(차량 대수, 환승 여유, 시간표 기준)을 바꿔 여러 번 호출해 비교. 한 번에 5~20초",
+        {"window": {"type": "string", "enum": ["출근", "퇴근"]},
+         "road_day": {"type": "string", "enum": ["보통 날", "느린 날"], "description": "실제 도로 상황"},
+         "plan_day": {"type": "string", "enum": ["보통 날", "느린 날"], "description": "DRT 시간표를 짠 기준 속도"},
+         "buffer_min": {"type": "number", "description": "환승 여유(분), 1~10"},
+         "vehicles": {"type": "integer", "description": "노선당 차량 대수 1~3"},
+         "usage_rate": {"type": "number", "description": "DRT 이용률(인구 1인 하루 통행 중), 0.001~0.010, 기본 0.004"},
+         "variation": {"type": "number", "description": "운행마다 차내시간 변동 폭. 0.10 이상적(상한값), 0.20 현실(기본), 0.30 편차 큼"}}),
+    _fn("bus_demand", "교통카드(스마트카드) 수요 조회. 외부 전송 금지 자료라 수치는 돌려주지 않고 안내만 함",
         {"route_id": {"type": "string", "enum": ["R01", "R02", "R03", "R04"]},
          "shift_share": {"type": "number", "enum": [0.1, 0.3, 0.5], "description": "DRT 전환율"}}),
     _fn("batch_compare", "모든 출발지(28곳)에 대해 출근 또는 퇴근 시간대 평균으로 현행 vs DRT 포함 비교. 30초~1분 걸림",
@@ -285,8 +321,10 @@ def run_tool(name: str, args: dict) -> dict:
         return dict(오류=str(exc))
 
 
-def chat(history: list[dict], on_event: Callable[[str, dict], None] | None = None, client=None, model: str | None = None) -> tuple[str, list]:
-    """history: [{'role','content'}]. 도구를 부르며 답을 만들고 (답, 도구 호출 기록) 을 돌려줍니다."""
+def chat(history: list[dict], on_event: Callable[[str, dict], None] | None = None, client=None, model: str | None = None,
+         context: str | None = None) -> tuple[str, list]:
+    """history: [{'role','content'}]. 도구를 부르며 답을 만들고 (답, 도구 호출 기록) 을 돌려줍니다.
+    context: 지도에서 선택한 객체 등 화면 상태 (공개 자료만, 스마트카드 값은 넣지 않음)."""
     cfg = settings()
     if client is None:
         from openai import OpenAI
@@ -296,7 +334,8 @@ def chat(history: list[dict], on_event: Callable[[str, dict], None] | None = Non
     model = model or cfg["model"]
     # enable_thinking 은 Qwen 전용 옵션이라 OpenAI 에는 보내지 않음
     extra = {"extra_body": {"enable_thinking": False}} if cfg.get("provider") == "Qwen" else {}
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + [dict(role=m["role"], content=m["content"]) for m in history]
+    system = SYSTEM_PROMPT + (f"\n- 현재 화면: {context}. 사용자가 '여기', '이 정류장'처럼 말하면 이것을 가리킨다." if context else "")
+    messages = [{"role": "system", "content": system}] + [dict(role=m["role"], content=m["content"]) for m in history]
     trace = []
     for _ in range(MAX_TOOL_ROUNDS):
         resp = client.chat.completions.create(model=model, messages=messages, tools=TOOL_SPECS, **extra)

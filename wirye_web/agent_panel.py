@@ -12,7 +12,8 @@ from views import common
 
 TOOL_LABEL = {"list_places": "장소 목록 조회", "compare_trip": "경로 비교", "route_speed": "노선 도로 속도 조회",
               "transfer_check": "환승 가능 여부 판단", "tram_departures": "트램 시간표 조회", "tram_access": "트램 접근성 조회",
-              "bus_demand": "교통카드 수요·필요 차량 조회", "batch_compare": "전체 출발지 비교"}
+              "bus_demand": "교통카드 수요 (외부 전송 차단)", "batch_compare": "전체 출발지 비교",
+              "simulate_drt": "DRT 시뮬레이션 30회"}
 SUGGESTIONS = {
     ":blue[:material/train:] 혼잡 1.5면 역사공원역 환승?":
         "평일 오전 8시, 혼잡 가중치가 1.5로 높아지면 위례역사공원역 트램 환승에 차질이 생기나? 생기면 DRT 출발시간을 어떻게 조정해야 해?",
@@ -22,7 +23,21 @@ SUGGESTIONS = {
         "퇴근 시간 R01 노선 수요가 30%에서 50%로 늘면 필요한 차량은 몇 대야?",
     ":violet[:material/directions_walk:] 트램역에서 가장 먼 곳은?":
         "트램역까지 걸어가기 가장 불편한 행정동과 단지는 어디야?",
+    ":red[:material/play_circle:] 막히는 날 운영 개선안":
+        "출근 시간에 도로가 느린 날이면 트램 환승이 얼마나 실패해? 차량 대수나 시간표 기준을 바꾸면 얼마나 나아지는지 시뮬레이션으로 비교해서 개선안을 줘.",
 }
+
+
+KIND_NAME = {"tram": "트램 정거장", "drt": "DRT 정류장", "bus": "버스 정류장", "apt": "아파트 단지", "route": "노선"}
+
+
+def map_context() -> str | None:
+    """지도에서 고르거나 검색한 객체 (공개 자료만)."""
+    sel = st.session_state.get("net_selected")
+    if not sel:
+        return None
+    lat, lon, kind, sid, name = sel
+    return f"지도에서 선택한 {KIND_NAME.get(kind, kind)} '{name}' (id {sid}, 위도 {lat:.5f}, 경도 {lon:.5f})"
 
 
 def _trace(trace):
@@ -42,6 +57,9 @@ def render(height: int = 640):
         return
 
     msgs = st.session_state.setdefault("agent_messages", [])
+    ctx = map_context()
+    if ctx:
+        st.html(f'<div class="wy-note" style="border:0;margin:0;color:#17334C">연동: {ctx.removeprefix("지도에서 ")}</div>')
     with st.container(horizontal=True, vertical_alignment="center"):
         st.caption(f"모델 {cfg['provider']} {cfg['model']}")
         if msgs and st.button("지우기", icon=":material/delete:", type="tertiary", key="ag_clear"):
@@ -75,7 +93,7 @@ def render(height: int = 640):
                             st.write(f":material/build: {TOOL_LABEL.get(data['name'], data['name'])}")
                     try:
                         answer, trace = agent.chat([dict(role=m["role"], content=m["content"]) for m in msgs],
-                                                   on_event=on_event)
+                                                   on_event=on_event, context=ctx)
                         status.update(label=f"도구 {len(trace)}번 · {time.time() - start:.0f}초", state="complete")
                     except Exception as exc:  # noqa: BLE001 - 모델·네트워크 오류는 화면에 보여 줌
                         status.update(label="오류", state="error")

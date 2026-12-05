@@ -2,7 +2,9 @@
 import math
 
 import folium
+import jinja2
 import streamlit as st
+from folium.plugins import HeatMap
 
 import webdata as w
 
@@ -55,6 +57,8 @@ def base_map() -> folium.Map:
     folium.TileLayer("OpenStreetMap", name="저채도 지도", control=True, className="wy-muted").add_to(m)
     folium.TileLayer("OpenStreetMap", name="일반 지도 (OSM)", control=True, show=False).add_to(m)
     folium.LayerControl(position="topright", collapsed=True).add_to(m)
+    from folium.plugins import Fullscreen
+    Fullscreen(position="topleft", title="전체화면", title_cancel="전체화면 끝내기").add_to(m)
     folium.GeoJson(w.load_dongs(), style_function=lambda _: dict(color="#555", weight=1.2, fill=False, dashArray="4 3"),
                    tooltip=folium.GeoJsonTooltip(fields=["name"], aliases=["행정동"]), control=False).add_to(m)
     for rid, (color, label) in TRAM.items():
@@ -64,7 +68,16 @@ def base_map() -> folium.Map:
             folium.CircleMarker([r.lat, r.lon], radius=7, color=color, weight=3, fill=True, fill_color="white",
                                 fill_opacity=1, tooltip=f"트램 · {r.stop_name}").add_to(m)
     m.get_root().html.add_child(folium.Element(legend_html()))
+    # 모드별 레이어(히트맵)는 나중에 붙으므로 플러그인 스크립트를 바탕 지도에 미리 넣어 둠
+    # (st_folium 은 header 의 <script src> 를 지우고 지도 자식의 default_js 만 불러오므로 빈 요소에 실어 둠)
+    _ScriptPreload().add_to(m)
     return m
+
+
+class _ScriptPreload(folium.elements.JSCSSMixin, folium.MacroElement):
+    """화면에 아무것도 그리지 않고 HeatMap 스크립트만 불러오게 하는 요소."""
+    default_js = list(HeatMap.default_js)
+    _template = jinja2.Template("")
 
 
 def tram_points() -> list:
@@ -151,3 +164,88 @@ def chart(c, height: int | None = None):
 def note(text: str):
     """패널 맨 아래 작은 주석 (자료 한계·좌표 검증 등)."""
     st.html(f'<div class="wy-note">{text}</div>')
+
+
+# ── 통합 검색 · 선택 강조 ───────────────────────────────────────
+@st.cache_data(show_spinner=False)
+def drt_geometry() -> dict:
+    import json
+    path = w.PROC / "drt_routes_geometry.json"
+    return json.loads(path.read_text(encoding="utf-8"))["routes"] if path.exists() else {}
+
+
+@st.cache_data(show_spinner=False)
+def search_index() -> dict:
+    """검색어 → (종류, id, lat, lon, 이름). 정류장·노선·아파트 단지를 한 목록으로."""
+    import router
+    idx = {}
+    for rid, (_, label) in TRAM.items():
+        for r in w.route_stops(rid).itertuples():
+            idx.setdefault(f"트램역 · {r.stop_name}", ("tram", r.stop_id, r.lat, r.lon, r.stop_name))
+    for r in router.drt_legs().itertuples():
+        idx[f"DRT 정류장 · {r.route_id} {r.stop_name}"] = ("drt", r.stop_id, r.latitude, r.longitude, r.stop_name)
+    s = w.load_feed()["stops"]
+    tram_ids = {v[1] for v in idx.values() if v[0] == "tram"}
+    for r in s[s["stop_id"].isin(w.wirye_stop_ids() - tram_ids)].itertuples():
+        idx.setdefault(f"버스 정류장 · {r.stop_name}", ("bus", r.stop_id, r.lat, r.lon, r.stop_name))
+    try:
+        for r in w.load_access()["apartments"].dropna(subset=["lat", "lon"]).itertuples():
+            idx[f"단지 · {r.단지명}"] = ("apt", r.단지명, r.lat, r.lon, r.단지명)
+    except w.MissingData:
+        pass
+    geo = drt_geometry()
+    dest = router.drt_legs().groupby("route_id")["destination_name"].first()
+    for rid, g in geo.items():
+        mid = g["path"][len(g["path"]) // 2]
+        idx[f"노선 · DRT {rid} → {dest.get(rid, '')}"] = ("route", rid, mid[0], mid[1], f"DRT {rid}")
+    rs = w.route_summary()
+    for r in rs[rs["위례정류장"] > 0].itertuples():
+        path = w.route_path(r.route_id)
+        if len(path) < 2:
+            continue
+        mid = path[len(path) // 2]
+        kind = "트램" if r.route_id in TRAM else ("버스" if "버스" in r.수단 else r.수단)
+        idx.setdefault(f"노선 · {kind} {r.노선}", ("route", r.route_id, mid[0], mid[1], r.노선))
+    return idx
+
+
+def on_search():
+    """검색에서 고르면: 교통망 모드로 가서 그 객체를 선택·강조하고 지도를 옮김."""
+    label = st.session_state.get("search_box")
+    if not label:
+        return
+    kind, oid, lat, lon, name = search_index()[label]
+    st.session_state.net_selected = (lat, lon, kind, oid, name)
+    st.session_state.map_focus = (round(lat, 6), round(lon, 6), 15 if kind == "route" else 17)
+    st.session_state.mode = next(k for k in st.session_state.get("_mode_keys", []) if k.endswith("교통망"))
+
+
+def search_box():
+    st.selectbox("통합 검색", list(search_index()), index=None, key="search_box", on_change=on_search,
+                 placeholder="정류장 · 노선 · 아파트 단지 검색", label_visibility="collapsed")
+
+
+def route_geometry(rid: str) -> list:
+    geo = drt_geometry()
+    return geo[rid]["path"] if rid in geo else w.route_path(rid)
+
+
+def highlight_group():
+    """선택(클릭·검색)한 객체를 지도에서 강조."""
+    sel = st.session_state.get("net_selected")
+    if not sel:
+        return None
+    lat, lon, kind, oid, name = sel
+    fg = folium.FeatureGroup(name="선택 강조")
+    if kind == "route":
+        path = route_geometry(oid)
+        folium.PolyLine(path, color="#17334C", weight=12, opacity=0.25).add_to(fg)
+        folium.PolyLine(path, color=DRT_HEX.get(oid, "#17334C"), weight=5, opacity=1, tooltip=name).add_to(fg)
+    else:
+        folium.CircleMarker([lat, lon], radius=17, color="#17334C", weight=3, fill=True, fill_color="#337EAF",
+                            fill_opacity=0.12).add_to(fg)
+    folium.Marker([lat, lon], icon=folium.DivIcon(
+        icon_size=(0, 0), icon_anchor=(-14, 30),
+        html=f'<div style="background:#17334C;color:#fff;font:600 11.5px Pretendard,sans-serif;padding:2px 7px;'
+             f'white-space:nowrap;display:inline-block">{name}</div>')).add_to(fg)
+    return fg

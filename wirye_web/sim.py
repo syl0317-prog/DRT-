@@ -32,6 +32,7 @@ TURNAROUND_MIN = 4.0      # 환승역 회차 (스마트카드 분석과 같은 �
 TRIP_SIGMA = 0.10         # 운행마다 차내시간 변동
 CATCH_M = 400             # DRT 정류장 이용권 (직선)
 TRAM_WALK_OK_M = 400      # 트램역까지 이만큼 이내면 DRT 대신 걸어간다고 봄
+STATION_NEAR_M = 300      # 환승역에서 이만큼(직선) 안의 정류장은 타는 곳으로 보지 않음 (그 정류장까지 걸으면 역도 바로 앞)
 DAY_COL = {"보통 날": "k_보통날", "느린 날": "k_느린날"}
 
 
@@ -75,8 +76,10 @@ def load_inputs() -> dict:
     grid = grid[(grid["인구"] > 0) & (grid["트램역_보행m"] > TRAM_WALK_OK_M)]
     all_stops = [(rid, s) for rid, r in routes.items() for s in r["stops"]]
     pop = {s["stop_id"]: 0 for _, s in all_stops}
+    board = [(rid, s) for rid, s in all_stops
+             if _dist(s["lat"], s["lon"], routes[rid]["station"]["lat"], routes[rid]["station"]["lon"]) > STATION_NEAR_M]
     for c in grid.itertuples():
-        d, sid = min((_dist(c.lat, c.lon, s["lat"], s["lon"]), s["stop_id"]) for _, s in all_stops)
+        d, sid = min((_dist(c.lat, c.lon, s["lat"], s["lon"]), s["stop_id"]) for _, s in board)
         if d <= CATCH_M:
             pop[sid] += int(c.인구)
     hourly = w.load_od()["hourly"].set_index("출발시간대")["위례출발_비중"].reindex(range(24)).fillna(0).tolist()
@@ -116,6 +119,7 @@ class Params:
     vehicles: dict = field(default_factory=lambda: {"R01": 1, "R02": 1, "R03": 1, "R04": 1})
     capacity: int = 11
     demand: dict = field(default_factory=dict)   # stop_id -> [시간당 승객 24개]
+    trip_sigma: float = TRIP_SIGMA                # 운행마다 차내시간 변동 폭 (로그정규 표준편차, 0.10 ≈ ±10%)
 
 
 def _k(inp, rid, t, col_idx):
@@ -175,7 +179,7 @@ def run_once(inp: dict, p: Params, seed: int, record: bool = False) -> dict:
         trips = []
         for v, td, start in sorted(plan, key=lambda x: x[2]):
             s = max(start, actual_ready[v])
-            k_act = _k(inp, rid, s, day_idx) * math.exp(rng.gauss(0, TRIP_SIGMA))
+            k_act = _k(inp, rid, s, day_idx) * math.exp(rng.gauss(0, p.trip_sigma))
             times, t = [], s
             for i in range(len(seg)):
                 times.append(t)

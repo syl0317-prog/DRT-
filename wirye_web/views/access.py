@@ -21,9 +21,16 @@ def run():
 
     with scroll_panel():
         header("트램 접근성 (RQ1)", "OpenStreetMap 보행망으로 계산한 실제 걷는 거리. 2024 100m 격자 인구 가중, 보행 1.2 m/s.")
-        target = st.segmented_control("지도에 표시: 가장 가까운", ["트램역", "버스정류장", "DRT정류장"], default="트램역",
-                                      key="acc_target") or "트램역"
-        legend([(c, lab) for _, c, lab in BINS] + [("#9aa3ad", "점 크기 = 인구")], shape="dot")
+        view = st.segmented_control("지도 표시", ["취약지역 히트맵", "격자별 거리"], default="취약지역 히트맵", key="acc_view") or "취약지역 히트맵"
+        if view == "취약지역 히트맵":
+            limit = st.segmented_control("트램역까지 걷는 거리 기준", ["700m 넘음", "1km 넘음"], default="700m 넘음", key="acc_limit") or "700m 넘음"
+            target = "트램역"
+            legend([("#FDE7A9", "낮음"), ("#F08A4B", ""), ("#B5453A", "기준 밖 인구 많음")], shape="sq")
+            note("히트맵 = 트램역까지 걷는 거리가 기준을 넘는 100m 격자의 인구(가중치). DRT 가 필요한 곳을 보는 용도입니다.")
+        else:
+            target = st.segmented_control("가장 가까운", ["트램역", "버스정류장", "DRT정류장"], default="트램역",
+                                          key="acc_target") or "트램역"
+            legend([(c, lab) for _, c, lab in BINS] + [("#9aa3ad", "점 크기 = 인구")], shape="dot")
         section("트램역까지 걷는 거리", "인구 가중")
         metrics([("트램역 700m 밖", f"{s['population_share_tram_walk_over']['m700']:.1%}", "위례 전체 인구"),
                  ("트램역 1km 밖", f"{s['population_share_tram_walk_over']['m1000']:.1%}", "위례 전체 인구"),
@@ -55,7 +62,17 @@ def run():
 
     col = f"{target}_보행m"
     fg = folium.FeatureGroup(name="접근성")
-    for r in grid[grid["인구"] > 0].itertuples():
+    if view == "취약지역 히트맵":
+        from folium.plugins import HeatMap
+        lim = 1000 if limit.startswith("1km") else 700
+        far = grid[(grid["인구"] > 0) & (grid["트램역_보행m"] > lim)]
+        top = float(far["인구"].max()) if len(far) else 1.0
+        HeatMap([[r.lat, r.lon, r.인구 / top] for r in far.itertuples()], radius=22, blur=18, min_opacity=0.25, max_zoom=16,
+                gradient={0.2: "#FDE7A9", 0.5: "#F08A4B", 0.85: "#B5453A", 1.0: "#7A1F1A"}).add_to(fg)
+        for r in far.itertuples():   # 마우스를 올리면 격자 정보
+            folium.CircleMarker([r.lat, r.lon], radius=4, weight=0, fill=True, fill_opacity=0,
+                                tooltip=f"{r.행정동} · 인구 {r.인구} · 트램역 {r.트램역_보행m:.0f} m ({r.트램역_가장가까운})").add_to(fg)
+    for r in (grid[grid["인구"] > 0].itertuples() if view != "취약지역 히트맵" else []):
         d = getattr(r, col)
         color = next(c for lim, c, _ in BINS if d <= lim)
         folium.CircleMarker([r.lat, r.lon], radius=3 + min(r.인구, 1500) / 300, color=color, fill=True, fill_opacity=0.8,

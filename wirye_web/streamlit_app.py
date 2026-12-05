@@ -64,14 +64,14 @@ div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:c
 .wy-foot{font-size:10.5px;color:#7f8a96;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>""")
 
-MODES = {
+MODES = {   # 첫 화면 = 맨 앞 (DRT 시뮬레이션)
+    ":material/play_circle: DRT 시뮬레이션": simulation,
     ":material/map: 교통망": network,
     ":material/directions_walk: 트램 접근성": access,
     ":material/route: 경로 비교": journey,
     ":material/speed: 도로 속도": speed,
     ":material/groups: 통행 수요": demand,
     ":material/credit_card: 교통카드 이용": smartcard,
-    ":material/play_circle: DRT 시뮬레이션": simulation,
     ":material/smart_toy: AI 에이전트": None,
 }
 # 모드별 자료 성격: 관측(실측·공공 통계) / 분석(관측 자료로 계산) / 추정(모형·시뮬레이션) / 가정
@@ -97,16 +97,20 @@ except w.MissingData as exc:
     st.error(str(exc), icon=":material/error:")
     st.stop()
 
+st.session_state["_mode_keys"] = list(MODES)
 left, right = st.columns([7, 3], gap="small")
 view = MODES[mode]
 with right:
     with st.container(key="right_col", border=False, gap="small"):
+        common.search_box()
         with st.container(horizontal=True, vertical_alignment="center", gap="small"):
             st.html(common.kind_badges(KINDS[view]))
             if view is network:
                 network.controls()
         if view is None:
-            groups = [network.layer()[0]]      # AI 모드: 지도에는 DRT·버스 정류장만
+            fg, points = network.layer()       # AI 모드: 지도에는 DRT·버스 정류장, 누르면 AI 와 연동
+            network.handle_click(points)
+            groups = [fg]
             agent_panel.render(height=common.MAP_H)
         else:
             groups = view.run()
@@ -116,7 +120,14 @@ with left:
         with st.container(key="sim_map", border=False):
             st.iframe(groups[1], height=common.MAP_H)   # 우리 파일로 만든 HTML 만 넣음
     else:
+        hl = common.highlight_group()
+        groups = list(groups or []) + ([hl] if hl is not None else [])
+        # 지도 위치: 검색으로 고른 곳 / 경로 비교는 경로 범위 > 모드 기본 위치(통행 수요는 수도권) > 위례 중심
+        focus = st.session_state.get("map_focus") if view is network else None
+        focus = focus or (st.session_state.get("jr_focus") if view is journey else None)
+        focus = focus or getattr(view, "FOCUS", None) or (*common.CENTER, common.ZOOM)
         st_folium(common.base_map(), height=common.MAP_H, use_container_width=True,
+                  center=focus[:2] if focus else None, zoom=focus[2] if focus else None,
                   feature_group_to_add=groups or None, returned_objects=["last_object_clicked"], key="main_map")
 
 # 라이선스상 출처 표기

@@ -1,5 +1,6 @@
 """경로 비교 모드 (RQ2): 패널에서 출발·목적지를 고르면 지도에 현행/DRT 포함 경로를 그림.
 전체 출발지 비교를 돌리면 지도에 출발지별 단축 시간이 색으로 표시됨."""
+import math
 from datetime import time
 
 import altair as alt
@@ -9,10 +10,18 @@ import streamlit as st
 
 import router as r
 import webdata as w
-from views.common import chart, header, legend, metrics, note, scroll_panel, section
+from views.common import DRT_HEX, chart, header, legend, metrics, note, scroll_panel, section
 
-STYLE = {"walk": dict(color="#666", weight=3, dash_array="4"), "bus": dict(color="#1f77b4", weight=5),
-         "rail": dict(color="#444", weight=5), "tram": dict(color="#7b2d8e", weight=7), "drt": dict(color="#d62728", weight=6)}
+MODE_COLOR = {"walk": "#3A434D", "bus": "#337EAF", "rail": "#3A434D", "tram": "#7B2D8E"}
+MODE_NAME = {"walk": "걷기", "bus": "버스", "rail": "지하철", "tram": "트램"}
+
+
+def _style(kind: str):
+    """구간 종류 → (색, 이름). DRT 는 노선 색."""
+    if kind.startswith("drt"):
+        rid = kind.split("-", 1)[1] if "-" in kind else ""
+        return DRT_HEX.get(rid, "#B5453A"), f"DRT {rid}".strip()
+    return MODE_COLOR.get(kind, MODE_COLOR["bus"]), MODE_NAME.get(kind, kind)
 WINDOWS = {"출근 평균 (07:00~08:50)": [7 * 3600 + m * 60 for m in range(0, 120, 10)],
            "퇴근 평균 (17:00~18:50)": [17 * 3600 + m * 60 for m in range(0, 120, 10)],
            "고른 시각 하나": None}
@@ -38,6 +47,32 @@ def _gain_color(g):
     if g is None or pd.isna(g) or g <= 0.05:
         return "#9e9e9e"
     return "#fdae61" if g < 1 else "#1a9850" if g >= 3 else "#a6d96a"
+
+
+def _fit(pts) -> tuple:
+    """경로 전체가 보이는 지도 중심·확대 수준 (지도 폭 약 1000px 기준)."""
+    lats, lons = [p[0] for p in pts], [p[1] for p in pts]
+    span = max(max(lons) - min(lons), (max(lats) - min(lats)) * 1.6, 0.004)
+    zoom = int(max(11, min(16, math.floor(math.log2(800 * 360 / (256 * span))))))
+    return (round((max(lats) + min(lats)) / 2, 6), round((max(lons) + min(lons)) / 2, 6), zoom)
+
+
+def _draw_journey(fg, j, faint=False):
+    """경로 하나를 구간별 색 선 + 흰 테두리 + 승하차 점으로 그림."""
+    w_line, op = (4, 0.45) if faint else (6, 0.95)
+    for kind, pts in j.path:
+        color, name = _style(kind)
+        tip = f"{j.scenario} · {name}"
+        if kind == "walk":
+            folium.PolyLine(pts, color="#3A434D", weight=4, opacity=op, dash_array="7 7", tooltip=tip).add_to(fg)
+            continue
+        if not faint:
+            folium.PolyLine(pts, color="#ffffff", weight=w_line + 4, opacity=0.9).add_to(fg)
+        folium.PolyLine(pts, color=color, weight=w_line, opacity=op, tooltip=tip).add_to(fg)
+        if not faint:
+            for p, label in ((pts[0], "승차"), (pts[-1], "하차")):
+                folium.CircleMarker(p, radius=6, color=color, weight=3, fill=True, fill_color="#ffffff", fill_opacity=1,
+                                    tooltip=f"{name} {label}").add_to(fg)
 
 
 def run():
@@ -85,6 +120,23 @@ def run():
                               help=f"도착 {w.hhmm(j.arrive_s)}")
                     b = j.breakdown
                     st.caption(f"걷기 {b['걷기']} · 대기 {b['대기']} · 차내 {b['차내']}분 · 환승 {b['환승']}회")
+            parts = [dict(경로=t, 구분=k, 분=float(j.breakdown[k])) for j, t in ((base, "① 현행"), (plan, "② DRT 포함")) if j is not None
+                     for k in ("걷기", "대기", "차내")]
+            if parts:
+                pdf = pd.DataFrame(parts)
+                pdf["순서"] = pdf["구분"].map({"걷기": 0, "대기": 1, "차내": 2})
+                base_c = alt.Chart(pdf).encode(
+                    y=alt.Y("경로:N", title=None, sort=["① 현행", "② DRT 포함"], axis=alt.Axis(labelFontWeight="bold")),
+                    x=alt.X("분:Q", stack="zero", title="통행시간 구성(분)"), order=alt.Order("순서:Q"))
+                bars = base_c.mark_bar().encode(
+                    color=alt.Color("구분:N", sort=["걷기", "대기", "차내"], title=None,
+                                    scale=alt.Scale(domain=["걷기", "대기", "차내"], range=["#9AA3AD", "#E3C44A", "#337EAF"]),
+                                    legend=alt.Legend(orient="top", direction="horizontal")),
+                    tooltip=["경로", "구분", "분"])
+                pdf["중앙"] = pdf.groupby("경로")["분"].cumsum() - pdf["분"] / 2
+                text = alt.Chart(pdf[pdf["분"] >= 1.2]).mark_text(color="#ffffff", fontSize=11, fontWeight="bold").encode(
+                    y=alt.Y("경로:N", sort=["① 현행", "② DRT 포함"]), x="중앙:Q", text=alt.Text("분:Q", format=".1f"))
+                chart(alt.layer(bars, text), height=170)
             if drt is None:
                 st.caption("출발지 800m 안에 DRT 정류장이 없어 DRT 경로는 계산하지 않았습니다.")
             elif plan is not drt:
@@ -93,8 +145,13 @@ def run():
                 if j is not None:
                     with st.expander(title):
                         st.dataframe(pd.DataFrame(j.legs), hide_index=True)
-            legend([("#666", "걷기"), ("#1f77b4", "버스"), ("#444", "지하철"), ("#7b2d8e", "트램"), ("#d62728", "DRT")], shape="ln")
-            note("② 경로는 지도에서 살짝 옆에 그립니다. 소요시간은 GTFS 시간표와 KTDB 속도로 계산한 모형 추정값입니다.")
+            section("지도 경로")
+            show = st.segmented_control("지도에 그릴 경로", ["② DRT 포함", "① 현행", "둘 다"], default="② DRT 포함",
+                                        key="jr_show", label_visibility="collapsed") or "② DRT 포함"
+            legend([(MODE_COLOR["walk"], "걷기"), (MODE_COLOR["bus"], "버스"), (MODE_COLOR["rail"], "지하철"),
+                    (MODE_COLOR["tram"], "트램"), (DRT_HEX.get("R01", "#B5453A"), "DRT (노선 색)")], shape="ln")
+            note("버스·지하철·트램은 실제로 거치는 정류장 순서, DRT 는 운영 노선 도로 선형으로 그립니다. "
+                 "'둘 다'에서 ① 현행은 흐린 선. 소요시간은 GTFS 시간표와 KTDB 속도로 계산한 모형 추정값입니다.")
 
         section("전체 출발지 비교", "위 목적지·여유·속도로 28곳 계산")
         window = st.segmented_control("출발 시각", list(WINDOWS), default=list(WINDOWS)[0], key="jr_window")
@@ -120,13 +177,17 @@ def run():
                 tooltip=["출발지", "현행_분", "DRT포함_분", "단축_분", "DRT가_빠른_비율"]), height=max(200, 14 * len(rr)))
 
     # 지도 레이어
+    st.session_state["jr_focus"] = None
     if base is not None or drt is not None:
-        for j, shift in ((base, 0.0), (plan if plan is not base else None, 0.00015)):
-            if j is None:
-                continue
-            for kind, pts in j.path:
-                folium.PolyLine([[p[0] + shift, p[1] + shift] for p in pts], opacity=0.85, tooltip=f"{j.scenario} · {kind}",
-                                **STYLE.get(kind, STYLE["bus"])).add_to(fg)
+        show = st.session_state.get("jr_show") or "② DRT 포함"
+        draw = []
+        if show in ("① 현행", "둘 다") and base is not None:
+            draw.append((base, show == "둘 다"))
+        if show in ("② DRT 포함", "둘 다") and plan is not None and (plan is not base or show != "둘 다"):
+            draw.append((plan, False))
+        for j, faint in draw:
+            _draw_journey(fg, j, faint)
+        st.session_state["jr_focus"] = _fit([p for j, _ in draw for _, pts in j.path for p in pts] or [[o.lat, o.lon], [d.lat, d.lon]])
     folium.Marker([o.lat, o.lon], tooltip=f"출발 · {o.label}", icon=folium.Icon(color="green", icon="home", prefix="fa")).add_to(fg)
     folium.Marker([d.lat, d.lon], tooltip=f"목적지 · {d.label}", icon=folium.Icon(color="black", icon="flag", prefix="fa")).add_to(fg)
     if res is not None:

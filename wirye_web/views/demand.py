@@ -38,7 +38,8 @@ def run():
         chart(alt.Chart(t).mark_bar(color="#337EAF").encode(
             x=alt.X("비중:Q", axis=alt.Axis(format="%"), title=None),
             y=alt.Y("목적지:N", sort="-x", title=None, axis=alt.Axis(labelLimit=150))), height=230)
-        note("지도: 행정동 색이 진할수록 위례 출발 통행 중 비중이 큼")
+        note("지도: 선 굵기 = 위례 출발 통행 중 비중(%)이며 통행량이 아닙니다(집계 기간 미확인). 위례 3개 동 안 이동은 행정동 색으로 표시. "
+             "목적지 위치는 행정동 경계의 대표점.")
 
     fg = folium.FeatureGroup(name="출발 비중")
     top = max(share.values())
@@ -47,4 +48,44 @@ def run():
         folium.GeoJson(feat, style_function=lambda _, v=v: dict(color="#17334C", weight=1.5, fillColor="#337EAF",
                                                                   fillOpacity=0.15 + 0.45 * v / top),
                        tooltip=f"{feat['properties']['name']} · 위례 출발 통행의 {v:.1%}").add_to(fg)
+    # OD 흐름: 위례 → 주요 목적지, 선 굵기 = 비중 (통행량 아님)
+    pts = load_points()
+    if pts is not None:
+        t = od["top"][od["top"]["단위"] == unit].head(10).merge(pts, on=["단위", "목적지"])
+        origin = wirye_center()
+        t = t[~t["목적지"].str.contains("위례동")]
+        vmax = float(t["비중"].max()) if len(t) else 1.0
+        for x in t.itertuples():
+            folium.PolyLine(_arc(origin, (x.lat, x.lon)), color="#17334C", weight=1.5 + 10 * x.비중 / vmax, opacity=0.55,
+                            tooltip=f"위례 → {x.목적지} · 위례 출발 통행의 {x.비중:.1%}").add_to(fg)
+            folium.CircleMarker([x.lat, x.lon], radius=4, color="#17334C", fill=True, fill_color="#fff", fill_opacity=1, weight=2).add_to(fg)
+            folium.Marker([x.lat, x.lon], icon=folium.DivIcon(icon_size=(0, 0), icon_anchor=(-6, 8),
+                          html=f'<div style="font:600 11px Pretendard,sans-serif;color:#17334C;white-space:nowrap;'
+                               f'background:rgba(255,255,255,.85);padding:0 3px;display:inline-block">'
+                               f'{x.목적지.split()[-1]} {x.비중:.1%}</div>')).add_to(fg)
     return [fg]
+
+
+FOCUS = (37.49, 127.11, 11)   # 이 모드는 수도권 목적지까지 보이게 넓게
+
+
+@st.cache_data
+def load_points():
+    path = w.OD / "destination_points.csv"
+    return pd.read_csv(path, encoding="utf-8-sig") if path.exists() else None
+
+
+@st.cache_data
+def wirye_center():
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+    c = unary_union([shape(f["geometry"]) for f in w.load_dongs()["features"]]).representative_point()
+    return (c.y, c.x)
+
+
+def _arc(a, b, n=24, bend=0.18):
+    """두 점을 잇는 완만한 곡선 (흐름 표시용)."""
+    (y1, x1), (y2, x2) = a, b
+    mx, my = (x1 + x2) / 2 - (y2 - y1) * bend, (y1 + y2) / 2 + (x2 - x1) * bend
+    return [[(1 - t) ** 2 * y1 + 2 * (1 - t) * t * my + t * t * y2, (1 - t) ** 2 * x1 + 2 * (1 - t) * t * mx + t * t * x2]
+            for t in (i / n for i in range(n + 1))]

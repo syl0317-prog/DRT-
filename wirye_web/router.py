@@ -182,9 +182,37 @@ def backtrack(net: Network, label, stop: int):
             _, trip, kb, ke = lab
             b = net.c_dep_stop[kb]
             legs.append(dict(kind="승차", trip=int(trip), frm=int(b), to=int(stop),
-                             start=int(net.c_dep[kb]), end=int(net.c_arr[ke])))
+                             start=int(net.c_dep[kb]), end=int(net.c_arr[ke]), kb=int(kb), ke=int(ke)))
             stop = b
     return list(reversed(legs)), stop
+
+
+def trip_points(net: Network, leg: dict) -> list:
+    """한 번 탄 구간이 실제로 거친 정류장 순서 (지도용). 연결 kb~ke 중 같은 운행만 모읍니다."""
+    kb, ke = leg.get("kb"), leg.get("ke")
+    if kb is None or ke is None:
+        return [[net.lat[leg["frm"]], net.lon[leg["frm"]]], [net.lat[leg["to"]], net.lon[leg["to"]]]]
+    idx = np.arange(kb, ke + 1)
+    idx = idx[(net.c_trip[idx] == leg["trip"]) & (net.c_dep[idx] >= net.c_dep[kb]) & (net.c_arr[idx] <= net.c_arr[ke])]
+    stops = [int(net.c_dep_stop[i]) for i in idx] + [int(leg["to"])]
+    return [[float(net.lat[i]), float(net.lon[i])] for i in stops]
+
+
+@st.cache_data(show_spinner=False)
+def _drt_geometry() -> dict:
+    import json
+    p = w.PROC / "drt_routes_geometry.json"
+    return json.loads(p.read_text(encoding="utf-8"))["routes"] if p.exists() else {}
+
+
+def drt_points(route_id: str, board, station) -> list:
+    """DRT 승차 정류장 → 트램역 구간을 실제 도로 선형에서 잘라 냅니다 (선형 없으면 직선)."""
+    g = _drt_geometry().get(route_id)
+    if not g:
+        return [list(board), list(station)]
+    path = g["path"]
+    near = min(range(len(path)), key=lambda i: (path[i][0] - board[0]) ** 2 + (path[i][1] - board[1]) ** 2)
+    return [list(board)] + [list(p) for p in path[near:]] + [[float(station[0]), float(station[1])]]
 
 
 @dataclass
@@ -233,7 +261,7 @@ def describe(net: Network, origin, dest, t0, access, legs, last_stop, egress_s, 
         rows.append(dict(구분="승차", 내용=f"{name}{' (' + head + ' 방면)' if head else ''}: {net.stop_names[f_]} → {net.stop_names[to]}",
                          시작=w.hhmm(leg["start"]), 끝=w.hhmm(leg["end"]), 분=round((leg["end"] - leg["start"]) / 60, 1)))
         kind = "tram" if str(name).startswith("위례선") else ("rail" if "호선" in str(name) or "선" == str(name)[-1:] else "bus")
-        path.append((kind, [[net.lat[f_], net.lon[f_]], [net.lat[to], net.lon[to]]]))
+        path.append((kind, trip_points(net, leg)))
         t = leg["end"]
     walk += egress_s
     rows.append(dict(구분="걷기", 내용=f"{net.stop_names[last_stop]} → 목적지", 시작=w.hhmm(t), 끝=w.hhmm(t + egress_s), 분=round(egress_s / 60, 1)))
@@ -382,7 +410,8 @@ def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R
                         분=round((drt_dep - t0 - walk_sec) / 60, 1), wait_s=drt_dep - t0 - walk_sec, _end=drt_dep))
     pre.append(dict(구분="DRT", 내용=f"{r.route_id}: {r.stop_name} → {r.destination_name} (여유 {buffer_min:g}분 · {k_note})",
                     시작=w.hhmm(drt_dep), 끝=w.hhmm(drt_arr), 분=round((drt_arr - drt_dep) / 60, 1), ride_s=drt_arr - drt_dep,
-                    _path=[("drt", [[r.latitude, r.longitude], [net.lat[ti], net.lon[ti]]])], _end=drt_arr))
+                    _path=[(f"drt-{r.route_id}", drt_points(r.route_id, (r.latitude, r.longitude), (net.lat[ti], net.lon[ti])))],
+                    _end=drt_arr))
     legs_after, _ = backtrack(net, label, end)
     j = describe(net, origin, dest, t0, {}, legs_after, end, egress, pre_legs=pre, scenario="DRT 포함")
     for row in j.legs:
