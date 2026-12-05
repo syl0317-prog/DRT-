@@ -33,13 +33,23 @@ def main():
         cum = [0.0]
         for a, b in zip(path, path[1:]):
             cum.append(cum[-1] + dist_m(a, b))
+        road = (p.get("evidence") or [{}])[0]
+        waypoints = road.get("snapped_waypoints", [])
         stops = []
-        for s in p["stops"]:
+        for index, s in enumerate(p["stops"]):
             ll = (float(s["latitude"]), float(s["longitude"]))
-            i = min(range(len(path)), key=lambda k: dist_m(ll, path[k]))
+            if waypoints:
+                point = waypoints[index]
+                i = path.index([point["latitude"], point["longitude"]])
+            else:
+                i = min(range(len(path)), key=lambda k: dist_m(ll, path[k]))
             stops.append(dict(stop_id=s["stop_id"], lat=ll[0], lon=ll[1], path_m=round(cum[i], 1)))
-        routes[p["route_id"]] = dict(path=[[round(a, 6), round(b, 6)] for a, b in path],
-                                     path_m=[round(c, 1) for c in cum], stops=stops)
+        route = dict(path=[[round(a, 6), round(b, 6)] for a, b in path],
+                     path_m=[round(c, 1) for c in cum], stops=stops)
+        if waypoints:
+            route.update(distance_km=road["distance_km"], duration_min=road["duration_min"],
+                         snapped_waypoints=waypoints)
+        routes[p["route_id"]] = route
         print(f"{p['route_id']}: 정류장 {len(stops)}곳, 도로 {cum[-1]:.0f} m")
     OUT.write_text(json.dumps(dict(source="sewook31 운영 노선 계획 (OSRM 도로 경로)", routes=routes),
                               ensure_ascii=False), encoding="utf-8")

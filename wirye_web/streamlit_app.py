@@ -120,15 +120,20 @@ with left:
         with st.container(key="sim_map", border=False):
             st.iframe(groups[1], height=common.MAP_H)   # 우리 파일로 만든 HTML 만 넣음
     else:
-        hl = common.highlight_group()
+        pick_coordinates = view is network and network.coordinate_mode_active()
+        hl = None if pick_coordinates else common.highlight_group()
         groups = list(groups or []) + ([hl] if hl is not None else [])
         # 지도 위치: 검색으로 고른 곳 / 경로 비교는 경로 범위 > 모드 기본 위치(통행 수요는 수도권) > 위례 중심
         focus = st.session_state.get("map_focus") if view is network else None
+        if pick_coordinates and focus is None:
+            focus = network.r03_picker_focus()
         focus = focus or (st.session_state.get("jr_focus") if view is journey else None)
         focus = focus or getattr(view, "FOCUS", None) or (*common.CENTER, common.ZOOM)
         st_folium(common.base_map(), height=common.MAP_H, use_container_width=True,
                   center=focus[:2] if focus else None, zoom=focus[2] if focus else None,
-                  feature_group_to_add=groups or None, returned_objects=["last_object_clicked"], key="main_map")
+                  feature_group_to_add=groups or None,
+                  returned_objects=["last_clicked"] if pick_coordinates else ["last_object_clicked"],
+                  key=network.COORDINATE_MAP if pick_coordinates else "main_map")
 
 # 라이선스상 출처 표기
 st.html('<div class="wy-foot">출처: 국토교통부 TAGO GTFS 2024(CAMUS-LAB) · CAMUS Lab Road Network ETA(KTDB 2024, CC BY-NC 4.0) · '

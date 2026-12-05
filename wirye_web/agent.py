@@ -1,10 +1,10 @@
 """위례 DRT 운영 AI 에이전트: LLM(Qwen 또는 OpenAI) + 웹 계산 기능을 도구로 호출.
 
 설정 (환경변수, wirye_web/.streamlit/secrets.toml, 루트 .env 중 하나. 모두 git 제외)
-- OpenAI : OPENAI_API_KEY, OPENAI_MODEL (기본 gpt-5-mini)
+- OpenAI : OPENAI_API_KEY, OPENAI_MODEL (기본 gpt-6.1-terra)
 - Qwen   : DASHSCOPE_API_KEY, QWEN_BASE_URL
            (https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1), QWEN_MODEL (기본 qwen3.7-flash)
-둘 다 있으면 Qwen 을 씀.
+AGENT_PROVIDER=openai 또는 qwen. 미지정 시 Qwen 우선.
 
 에이전트는 읽기 전용입니다. 데이터를 바꾸거나 배차를 확정하지 않고, 숫자는 반드시 도구 결과로만 답합니다.
 """
@@ -14,16 +14,29 @@ import difflib
 import json
 import math
 import os
+import logging
+import re
+from datetime import datetime, timezone
+from threading import Lock
+from time import perf_counter
 from typing import Callable
 
-import pandas as pd
+import operations
+import sim
 
 import router as r
 import webdata as w
 
 DEFAULT_MODEL = "qwen3.7-flash"
-DEFAULT_OPENAI_MODEL = "gpt-5-mini"
+DEFAULT_OPENAI_MODEL = "gpt-6.1-terra"
 MAX_TOOL_ROUNDS = 6
+MAX_TOOL_CALLS = 8
+MAX_EXPENSIVE_CALLS = 2
+USAGE_LOG = w.PROJECT / ".work" / "agent_api_usage.jsonl"
+USAGE_LOCK = Lock()
+SMARTCARD_NOTICE = "스마트카드 분석은 외부 전송 승인 전까지 웹의 교통카드 이용·DRT 시뮬레이션 화면에서만 확인할 수 있습니다."
+SMARTCARD_QUERY = re.compile(r"스마트\s*카드|교통\s*카드|smart[\s_-]*card|bus_demand", re.IGNORECASE)
+API_KEY = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}")
 STATION_ROUTES = {"위례별": ["R01"], "위례역사공원": ["R02"], "복정": ["R03", "R04"]}
 SPEED_ALIAS = {"모형": "모형 그대로", "보통": "보통 날 (중앙값)", "느린": "느린 날 (하위 15%)"}
 
@@ -34,7 +47,7 @@ SYSTEM_PROMPT = """너는 위례신도시 트램 연계 DRT 운영·계획 담�
 - 노선: R01→위례별역, R02→위례역사공원역, R03·R04→복정역. 위례중앙광장역은 차량 접근이 안 돼 DRT 환승역이 아니다.
 - 사용자가 장소를 대충 말하면 list_places 로 정확한 이름을 찾은 뒤 쓴다.
 - 시뮬레이션 수치는 기본 운행 변동 ±20%(현실) 기준. ±10%는 이상적 조건이라 환승 성공 100%에 가까운 상한값임을 밝힌다.
-- 운영 개선안을 물으면 simulate_drt 로 현재 조건과 바꾼 조건(차량 대수, 환승 여유, 시간표 기준 등)을 각각 돌려 비교하고, 수치 근거와 함께 제안한다.
+- 운영 개선안을 물으면 search_drt 로 현재와 대안을 비교하고, 수치 근거와 함께 제안한다.
 - 교통카드(스마트카드) 자료는 외부 전송 금지라 수치를 받을 수 없다. 물으면 웹의 '교통카드 이용' 화면에서 보라고 안내한다.
 - 시뮬레이션 결과는 추정값이고 1회 재생이 아니라 30회 평균이라는 점을 구분해 말한다.
 - 답은 한국어로, 핵심 숫자 먼저, 3~6문장 또는 짧은 표로 간결하게 한다."""
@@ -83,12 +96,9 @@ def compare_trip(origin: str, destination: str, departure_time: str = "07:30", b
         return dict(오류="출발지나 목적지를 찾지 못했습니다. list_places 로 이름을 확인하세요.", 입력=[origin, destination])
     o, d = ori[ori["label"] == o_lab].iloc[0], dst[dst["label"] == d_lab].iloc[0]
     sp = _speed(road_speed)
-    base, plan, drt = r.compare((o.lat, o.lon), (d.lat, d.lon), _hhmm_to_sec(departure_time), float(buffer_min), sp)
+    stages, drt = r.compare_stages((o.lat, o.lon), (d.lat, d.lon), _hhmm_to_sec(departure_time), float(buffer_min), sp)
     return dict(출발지=o_lab, 목적지=d_lab, 출발=departure_time, DRT여유_분=buffer_min, 도로속도=sp,
-                현행=_journey(base), DRT경로=_journey(drt),
-                결론=("DRT 경로가 더 빠름" if drt and base and drt.total_s < base.total_s - 3
-                    else "현행 경로가 같거나 더 빠름" if base else "경로 없음"),
-                참고="DRT 정류장이 출발지 800m 밖이면 DRT경로는 없음")
+                교통망별={name: _journey(j) for name, j in zip(r.STAGES, stages)}, DRT이용경로=_journey(drt))
 
 
 def route_speed(route_id: str, hour: int = 8) -> dict:
@@ -166,35 +176,46 @@ def bus_demand(route_id: str | None = None, shift_share: float = 0.3) -> dict:
                 안내="수요·필요 차량은 웹의 '교통카드 이용' 화면에서 직접 확인하세요. 공개 자료 기반 수요로는 simulate_drt 를 쓸 수 있습니다.")
 
 
+def _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles):
+    from views.simulation import inputs
+    inp = inputs()
+    start, end = (17, 19) if window == "퇴근" else (7, 9)
+    counts = {rid: max(1, min(3, int(vehicles))) for rid in operations.ROUTES}
+    for rid, count in (route_vehicles or {}).items():
+        if rid not in counts or type(count) is not int or not 1 <= count <= 3:
+            raise ValueError("노선별 차량은 R01~R04에 정수 1~3대로 설정하세요.")
+        counts[rid] = count
+    rate = max(0.001, min(float(usage_rate), 0.010))
+    return inp, sim.Params(start_h=start, end_h=end, day="느린 날" if "느린" in road_day else "보통 날",
+                           plan_day="느린 날" if "느린" in plan_day else "보통 날",
+                           buffer_min=max(1, min(float(buffer_min), 10)), vehicles=counts,
+                           capacity=11, demand=sim.public_demand(inp, rate),
+                           trip_sigma=max(0.05, min(float(variation), 0.40)))
+
+
 def simulate_drt(window: str = "출근", road_day: str = "보통 날", plan_day: str = "보통 날", buffer_min: float = 3.0,
-                 vehicles: int = 1, usage_rate: float = 0.004, variation: float = 0.20) -> dict:
-    """DRT 시뮬레이션 30회 반복 (공개 추정 수요만 사용, 스마트카드 수요는 쓰지 않음).
-    variation = 운행마다 차내시간 변동 폭 (0.10 이상적·상한값, 0.20 현실, 0.30 편차 큼)."""
-    import sim
-    try:                                   # 웹 안에서는 캐시된 입력을 재사용
-        from views.simulation import inputs
-        inp = inputs()
-    except Exception:  # noqa: BLE001 - 웹 밖(테스트)에서는 직접 불러옴
-        inp = sim.load_inputs()
-    h0, h1 = (17, 19) if "퇴근" in str(window) else (7, 9)
-    day = "느린 날" if "느린" in str(road_day) else "보통 날"
-    plan = "느린 날" if "느린" in str(plan_day) else "보통 날"
-    vehicles = max(1, min(int(vehicles), 3))
-    buffer_min = max(1.0, min(float(buffer_min), 10.0))
-    usage_rate = max(0.001, min(float(usage_rate), 0.010))
-    variation = max(0.05, min(float(variation), 0.40))
-    p = sim.Params(start_h=h0, end_h=h1, day=day, plan_day=plan, buffer_min=buffer_min,
-                   vehicles={rid: vehicles for rid in inp["routes"]}, capacity=11, demand=sim.public_demand(inp, usage_rate),
-                   trip_sigma=variation)
-    res = sim.run(inp, p, reps=30)
-    m, sd = res["mean"], res["sd"]
-    keep = ["환승성공률", "평균대기_분", "트램까지_분", "운행", "트램놓친_운행", "평균재차", "미수송"]
-    routes = res["routes"].set_index("노선")[keep].round(3).reset_index().to_dict("records")
-    return dict(조건=dict(시간대=f"{h0:02d}~{h1:02d}시", 실제도로=day, 시간표기준=plan, 환승여유_분=buffer_min,
-                         노선당차량=vehicles, 이용률=usage_rate, 운행변동=f"±{variation:.0%}",
-                         수요="공개 추정(격자 인구 기반)"),
-                반복=30, 평균={k: round(m[k], 3) for k in keep}, 표준편차={k: round(sd[k], 3) for k in keep}, 노선별=routes,
-                참고="시뮬레이션 추정값. 트램 시간표는 가정값, 정류장 좌표는 후보 위치. 운행 변동 ±10%는 이상적 조건의 상한값")
+                 vehicles: int = 1, usage_rate: float = 0.004, variation: float = 0.20,
+                 route_vehicles: dict | None = None) -> dict:
+    inp, params = _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles)
+    result = sim.run(inp, params, reps=operations.REPS, record=False)
+    routes = operations.diagnostics(result, 0.90, 10)
+    return dict(조건=dict(시간대=window, 실제도로=params.day, 시간표기준=params.plan_day, 환승여유_분=params.buffer_min,
+                         노선별차량=params.vehicles, 운행변동=params.trip_sigma, 수요="공개 추정"),
+                반복=operations.REPS, 평균=result["mean"], 표준편차=result["sd"],
+                진단기준=dict(환승성공률=0.90, 평균대기_분=10), 노선별=routes)
+
+
+def search_drt(target_success: float = 0.90, max_wait: float = 10, window: str = "출근",
+               road_day: str = "보통 날", plan_day: str = "보통 날", buffer_min: float = 3.0,
+               vehicles: int = 1, usage_rate: float = 0.004, variation: float = 0.20,
+               route_vehicles: dict | None = None) -> dict:
+    inp, params = _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles)
+    result = operations.search(inp, params, float(target_success), float(max_wait))
+    result["rows"] = result["rows"][:5]
+    result["status"] = ("목표 충족" if result["best"]["meets_target"] else
+                        "탑승 표본 없음" if result["best"]["success"] is None else "비교 범위에서 두 목표 동시 충족 실패")
+    result["demand"] = "공개 추정"
+    return result
 
 
 def batch_compare(destination: str = "복정역", window: str = "출근", buffer_min: float = 3.0, road_speed: str = "보통 날") -> dict:
@@ -203,30 +224,21 @@ def batch_compare(destination: str = "복정역", window: str = "출근", buffer
     if not d_lab:
         return dict(오류="목적지를 찾지 못했습니다")
     d = dst[dst["label"] == d_lab].iloc[0]
-    base_h = 17 if "퇴근" in window else 7
-    times = [base_h * 3600 + m * 60 for m in range(0, 120, 20)]   # 6개 시각 (에이전트용으로 가볍게)
+    times = r.departure_times(17 if window == "퇴근" else 7)
     sp = _speed(road_speed)
-    rows = []
-    for o in r.origins().itertuples():
-        vals = []
-        for t in times:
-            b, p, _ = r.compare((o.lat, o.lon), (d.lat, d.lon), t, float(buffer_min), sp)
-            if b and p:
-                vals.append((b.total_s / 60, p.total_s / 60))
-        if vals:
-            cur, new = (sum(v[0] for v in vals) / len(vals), sum(v[1] for v in vals) / len(vals))
-            rows.append(dict(출발지=o.label, 현행_분=round(cur, 1), DRT포함_분=round(new, 1), 단축_분=round(cur - new, 1)))
-    df = pd.DataFrame(rows)
-    better = df[df["단축_분"] > 0.05]
-    return dict(목적지=d_lab, 시간대=f"{window} {len(times)}개 시각 평균", 도로속도=sp, 출발지수=len(df),
-                DRT로_빨라지는_곳=len(better), 평균단축_분=round(better["단축_분"].mean(), 1) if len(better) else 0,
-                상위=better.sort_values("단축_분", ascending=False).head(5).to_dict("records"))
+    df = r.batch_stages(float(d.lat), float(d.lon), times, float(buffer_min), sp)
+    paired = df[df["비교시각수"] > 0]
+    columns = ["버스지하철_분", "트램포함_분", "DRT포함_분"]
+    return dict(목적지=d_lab, 출발시각=[w.hhmm(t) for t in times], 도로속도=sp, 출발지수=len(paired),
+                평균=paired[columns].mean().round(1).to_dict() if len(paired) else {},
+                DRT추가로_빨라지는_곳=int((paired["DRT추가단축_분"] > 0.05).sum()),
+                상위=paired.sort_values("단축_분", ascending=False).head(5)[["출발지", *columns, "비교시각수"]].to_dict("records"))
 
 
 TOOLS: dict[str, Callable] = dict(list_places=list_places, compare_trip=compare_trip, route_speed=route_speed,
                                   transfer_check=transfer_check, tram_departures=tram_departures,
                                   tram_access=tram_access, bus_demand=bus_demand, batch_compare=batch_compare,
-                                  simulate_drt=simulate_drt)
+                                  simulate_drt=simulate_drt, search_drt=search_drt)
 
 
 def _fn(name, desc, props, required=()):
@@ -236,9 +248,20 @@ def _fn(name, desc, props, required=()):
 
 TIME = {"type": "string", "description": "HH:MM, 예: 08:00"}
 SPEED = {"type": "string", "enum": ["모형 그대로", "보통 날", "느린 날"], "description": "DRT 도로 속도 시나리오"}
+DRT_CONDITIONS = {
+    "window": {"type": "string", "enum": ["출근", "퇴근"]},
+    "road_day": {"type": "string", "enum": ["보통 날", "느린 날"]},
+    "plan_day": {"type": "string", "enum": ["보통 날", "느린 날"]},
+    "buffer_min": {"type": "number", "minimum": 1, "maximum": 10},
+    "vehicles": {"type": "integer", "minimum": 1, "maximum": 3, "description": "노선별 지정이 없을 때 적용할 차량 대수"},
+    "route_vehicles": {"type": "object", "properties": {
+        rid: {"type": "integer", "minimum": 1, "maximum": 3} for rid in operations.ROUTES}, "additionalProperties": False},
+    "usage_rate": {"type": "number", "minimum": 0.001, "maximum": 0.010},
+    "variation": {"type": "number", "description": "운행 변동 폭 (기본 0.20)"},
+}
 TOOL_SPECS = [
     _fn("list_places", "경로 비교에 쓸 수 있는 출발지(단지·인구 밀집 격자)와 목적지(트램역·지하철역) 이름 목록", {}),
-    _fn("compare_trip", "출발지→목적지를 같은 출발 시각으로 현행(걷기+버스·지하철·트램)과 DRT 포함 경로를 비교",
+    _fn("compare_trip", "출발지→목적지를 같은 출발 시각으로 버스·지하철 / 트램 추가 / 트램+DRT 추가 경로를 비교",
         {"origin": {"type": "string"}, "destination": {"type": "string"}, "departure_time": TIME,
          "buffer_min": {"type": "number", "description": "DRT 가 트램 출발 몇 분 전에 환승역에 닿게 할지"}, "road_speed": SPEED},
         ["origin", "destination"]),
@@ -254,26 +277,24 @@ TOOL_SPECS = [
         {"station": {"type": "string"}, "start": TIME, "end": TIME}, ["station"]),
     _fn("tram_access", "행정동·단지별 트램역까지 보행 접근성 (700m·1km 밖 인구 비율, 먼 단지)",
         {"dong": {"type": "string", "description": "송파·하남·성남 위례동 중 하나, 생략하면 전체"}}),
-    _fn("simulate_drt", "DRT 운영 시뮬레이션 30회 반복: 환승 성공률·정류장 대기·트램 놓친 운행·재차를 평균과 표준편차로 돌려줌. "
-        "운영 개선안을 낼 때 조건(차량 대수, 환승 여유, 시간표 기준)을 바꿔 여러 번 호출해 비교. 한 번에 5~20초",
-        {"window": {"type": "string", "enum": ["출근", "퇴근"]},
-         "road_day": {"type": "string", "enum": ["보통 날", "느린 날"], "description": "실제 도로 상황"},
-         "plan_day": {"type": "string", "enum": ["보통 날", "느린 날"], "description": "DRT 시간표를 짠 기준 속도"},
-         "buffer_min": {"type": "number", "description": "환승 여유(분), 1~10"},
-         "vehicles": {"type": "integer", "description": "노선당 차량 대수 1~3"},
-         "usage_rate": {"type": "number", "description": "DRT 이용률(인구 1인 하루 통행 중), 0.001~0.010, 기본 0.004"},
-         "variation": {"type": "number", "description": "운행마다 차내시간 변동 폭. 0.10 이상적(상한값), 0.20 현실(기본), 0.30 편차 큼"}}),
+    _fn("simulate_drt", "공개 수요 DRT 시뮬레이션 30회 평균과 노선별 운영 진단", DRT_CONDITIONS),
+    _fn("search_drt", "동일 공개 수요와 난수로 차량 배정·환승 여유·시간표 기준을 최대 48개 조건, 조건당 30회 비교",
+        {**DRT_CONDITIONS, "target_success": {"type": "number", "description": "목표 환승 성공률 0~1"},
+         "max_wait": {"type": "number", "description": "평균 대기 상한(분)"}}),
     _fn("bus_demand", "교통카드(스마트카드) 수요 조회. 외부 전송 금지 자료라 수치는 돌려주지 않고 안내만 함",
         {"route_id": {"type": "string", "enum": ["R01", "R02", "R03", "R04"]},
          "shift_share": {"type": "number", "enum": [0.1, 0.3, 0.5], "description": "DRT 전환율"}}),
-    _fn("batch_compare", "모든 출발지(28곳)에 대해 출근 또는 퇴근 시간대 평균으로 현행 vs DRT 포함 비교. 30초~1분 걸림",
+    _fn("batch_compare", "모든 출발지(28곳)에 대해 출근 또는 퇴근 10분 간격 12개 시각에서 버스·지하철 / 트램 추가 / 트램+DRT 추가 비교",
         {"destination": {"type": "string"}, "window": {"type": "string", "enum": ["출근", "퇴근"]},
          "buffer_min": {"type": "number"}, "road_speed": SPEED}),
 ]
 
 
 # ------------------------------------------------------------------ 모델 호출
-SETTING_NAMES = ("DASHSCOPE_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL")
+SETTING_NAMES = ("DASHSCOPE_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "AGENT_PROVIDER")
+EXTERNAL_TOOL_SPECS = [spec for spec in TOOL_SPECS if spec["function"]["name"] != "bus_demand"]
+EXTERNAL_TOOL_NAMES = {spec["function"]["name"] for spec in EXTERNAL_TOOL_SPECS}
+RESPONSE_TOOL_SPECS = [dict(type="function", strict=False, **spec["function"]) for spec in EXTERNAL_TOOL_SPECS]
 
 
 def _dotenv() -> dict:
@@ -281,10 +302,11 @@ def _dotenv() -> dict:
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
     vals = {}
     if os.path.exists(path):
-        for line in open(path, encoding="utf-8"):
-            name, sep, val = line.strip().partition("=")
-            if sep and name.strip() in SETTING_NAMES:
-                vals[name.strip()] = val.strip().strip('"').strip("'")
+        with open(path, encoding="utf-8-sig") as env:
+            for line in env:
+                name, sep, val = line.strip().partition("=")
+                if sep and name.strip() in SETTING_NAMES:
+                    vals[name.strip()] = val.strip().strip('"').strip("'")
     return vals
 
 
@@ -298,14 +320,18 @@ def settings() -> dict:
         pass
     get = lambda k: os.environ.get(k) or vals.get(k)  # noqa: E731
     qwen_key, qwen_url, openai_key = get("DASHSCOPE_API_KEY"), get("QWEN_BASE_URL"), get("OPENAI_API_KEY")
+    provider = (get("AGENT_PROVIDER") or "").strip().lower()
     # OpenAI 키(sk-proj-)를 DASHSCOPE_API_KEY 자리에 넣은 경우도 OpenAI 로 처리
-    if not openai_key and qwen_key and qwen_key.startswith("sk-proj-"):
-        openai_key, qwen_key = qwen_key, None
+    if qwen_key and qwen_key.startswith("sk-proj-"):
+        openai_key, qwen_key = openai_key or qwen_key, None
     qwen_ok = bool(qwen_key and qwen_url and "<" not in qwen_url and "워크스페이스" not in qwen_url)
-    if qwen_ok:
+    if provider not in ('', 'openai', 'qwen'):
+        return dict(provider=None, key=None, base_url=None, model=None, ready=False)
+    if qwen_ok and provider != "openai":
         return dict(provider="Qwen", key=qwen_key, base_url=qwen_url, model=get("QWEN_MODEL") or DEFAULT_MODEL, ready=True)
-    if openai_key:
-        return dict(provider="OpenAI", key=openai_key, base_url=None, model=get("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL, ready=True)
+    if openai_key and provider != "qwen":
+        return dict(provider="OpenAI", key=openai_key, base_url="https://api.openai.com/v1",
+                    model=get("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL, ready=True)
     return dict(provider=None, key=None, base_url=None, model=None, ready=False)
 
 
@@ -315,45 +341,139 @@ def run_tool(name: str, args: dict) -> dict:
         return dict(오류=f"알 수 없는 도구 {name}")
     try:
         return fn(**args)
-    except TypeError as exc:
-        return dict(오류=f"인자 오류: {exc}")
+    except (TypeError, ValueError, OverflowError):
+        return dict(오류="도구 인자와 입력 범위를 확인하세요.")
     except w.MissingData as exc:
         return dict(오류=str(exc))
 
 
-def chat(history: list[dict], on_event: Callable[[str, dict], None] | None = None, client=None, model: str | None = None,
-         context: str | None = None) -> tuple[str, list]:
-    """history: [{'role','content'}]. 도구를 부르며 답을 만들고 (답, 도구 호출 기록) 을 돌려줍니다.
-    context: 지도에서 선택한 객체 등 화면 상태 (공개 자료만, 스마트카드 값은 넣지 않음)."""
+class AgentError(RuntimeError):
+    """A model failure whose message is safe to display."""
+
+
+def redact_keys(value: str, key: str | None = None) -> str:
+    if key:
+        value = value.replace(key, "[API 키 숨김]")
+    return API_KEY.sub("[API 키 숨김]", value)
+
+
+def _api_call(create, provider, model, **kwargs):
+    started = perf_counter()
+    response = None
+    status = "error"
+    try:
+        response = create(model=model, **kwargs)
+        status = getattr(response, "status", None) or "ok"
+        return response
+    except Exception as exc:
+        code = getattr(exc, "status_code", None)
+        detail = f" (HTTP {code})" if isinstance(code, int) else ""
+        raise AgentError(f"{provider} 모델 호출에 실패했습니다{detail}.") from None
+    finally:
+        usage = getattr(response, "usage", None)
+        fields = ("prompt_tokens", "completion_tokens") if provider == "Qwen" else ("input_tokens", "output_tokens")
+        entry = dict(timestamp=datetime.now(timezone.utc).isoformat(), provider=provider, model=redact_keys(model or ""),
+                     calls=1, duration_ms=round((perf_counter() - started) * 1000, 2), status=status,
+                     input_tokens=getattr(usage, fields[0], None), output_tokens=getattr(usage, fields[1], None),
+                     total_tokens=getattr(usage, "total_tokens", None))
+        try:
+            with USAGE_LOCK:
+                USAGE_LOG.parent.mkdir(parents=True, exist_ok=True)
+                with USAGE_LOG.open("a", encoding="utf-8") as log:
+                    log.write(json.dumps(entry) + "\n")
+        except OSError:
+            logging.getLogger(__name__).warning("API 사용량 기록을 저장할 수 없습니다.")
+
+
+def _external_tool(name, arguments, trace, on_event, key, cache):
+    if name not in EXTERNAL_TOOL_NAMES:
+        return json.dumps({"오류": SMARTCARD_NOTICE if name == "bus_demand" else "사용할 수 없는 도구입니다."},
+                          ensure_ascii=False)
+    try:
+        args = json.loads(redact_keys(arguments or "{}", key))
+        if not isinstance(args, dict):
+            raise ValueError
+    except ValueError:
+        return '{"오류":"도구 인자는 JSON 객체여야 합니다."}'
+    signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+    if signature in cache:
+        return cache[signature]
+    if len(cache) >= MAX_TOOL_CALLS:
+        return '{"오류":"이번 질문의 도구 호출 한도에 도달했습니다."}'
+    expensive = {"search_drt", "batch_compare"}
+    if name in expensive and sum(k[0] in expensive for k in cache) >= MAX_EXPENSIVE_CALLS:
+        return '{"오류":"이번 질문의 일괄 분석 한도에 도달했습니다."}'
+    if on_event:
+        on_event("call", dict(name=name, args=args))
+    try:
+        result = run_tool(name, args)
+    except Exception:  # Tool failures must not expose paths, secrets or provider internals.
+        result = {"오류": "계산을 완료하지 못했습니다."}
+    output = redact_keys(json.dumps(_json_values(result), ensure_ascii=False, default=str, allow_nan=False), key)
+    safe_result = json.loads(output)
+    trace.append(dict(name=name, args=args, result=safe_result))
+    if on_event:
+        on_event("result", dict(name=name, result=safe_result))
+    if len(output) > 12000:
+        output = '{"오류":"도구 결과가 너무 큽니다. 범위를 줄여 주세요."}'
+    cache[signature] = output
+    return output
+
+
+def _json_values(value):
+    if isinstance(value, dict):
+        return {k: _json_values(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_values(v) for v in value]
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
+def chat(history: list[dict], on_event: Callable[[str, dict], None] | None = None, client=None,
+         model: str | None = None, context: str | None = None) -> tuple[str, list]:
+    """Run the provider's tool loop and return the answer and local tool trace."""
+    if history and SMARTCARD_QUERY.search(history[-1]["content"]):
+        return SMARTCARD_NOTICE, []
     cfg = settings()
+    provider = cfg["provider"] or "OpenAI"
+    key = cfg["key"]
     if client is None:
         from openai import OpenAI
         if not cfg["ready"]:
-            raise RuntimeError("OPENAI_API_KEY 또는 DASHSCOPE_API_KEY+QWEN_BASE_URL 이 설정되지 않았습니다.")
-        client = OpenAI(api_key=cfg["key"], base_url=cfg["base_url"])
-    model = model or cfg["model"]
-    # enable_thinking 은 Qwen 전용 옵션이라 OpenAI 에는 보내지 않음
-    extra = {"extra_body": {"enable_thinking": False}} if cfg.get("provider") == "Qwen" else {}
-    system = SYSTEM_PROMPT + (f"\n- 현재 화면: {context}. 사용자가 '여기', '이 정류장'처럼 말하면 이것을 가리킨다." if context else "")
-    messages = [{"role": "system", "content": system}] + [dict(role=m["role"], content=m["content"]) for m in history]
-    trace = []
-    for _ in range(MAX_TOOL_ROUNDS):
-        resp = client.chat.completions.create(model=model, messages=messages, tools=TOOL_SPECS, **extra)
-        msg = resp.choices[0].message
-        if not msg.tool_calls:
-            return msg.content or "", trace
-        messages.append(msg.model_dump(exclude_none=True))
-        for call in msg.tool_calls:
-            try:
-                args = json.loads(call.function.arguments or "{}")
-            except json.JSONDecodeError:
-                args = {}
-            if on_event:
-                on_event("call", dict(name=call.function.name, args=args))
-            result = run_tool(call.function.name, args)
-            trace.append(dict(name=call.function.name, args=args, result=result))
-            if on_event:
-                on_event("result", dict(name=call.function.name, result=result))
-            messages.append({"role": "tool", "tool_call_id": call.id,
-                             "content": json.dumps(result, ensure_ascii=False, default=str)[:12000]})
+            raise AgentError("선택한 공급자의 API 키와 설정을 확인하세요.")
+        client = OpenAI(api_key=key, base_url=cfg["base_url"], max_retries=0, timeout=45.0)
+    messages = [dict(role=m["role"], content=redact_keys(m["content"], key)) for m in history
+                if m["role"] in ("user", "assistant") and not SMARTCARD_QUERY.search(m["content"])]
+    model = model or cfg["model"] or DEFAULT_OPENAI_MODEL
+    instructions = SYSTEM_PROMPT + "\n- 스마트카드 데이터는 외부 분석 도구에서 제공되지 않는다."
+    if context and not SMARTCARD_QUERY.search(context):
+        instructions += f"\n- 현재 지도 선택: {redact_keys(context, key)}."
+    trace, cache = [], {}
+    if provider == "Qwen":
+        messages.insert(0, {"role": "system", "content": instructions})
+    for turn in range(MAX_TOOL_ROUNDS):
+        final_round = turn == MAX_TOOL_ROUNDS - 1
+        if provider == "Qwen":
+            resp = _api_call(client.chat.completions.create, provider, model, messages=messages,
+                             tools=EXTERNAL_TOOL_SPECS, tool_choice="none" if final_round else "auto",
+                             max_tokens=1500, extra_body={"enable_thinking": False})
+            msg = resp.choices[0].message
+            if not msg.tool_calls:
+                return redact_keys(msg.content or "", key), trace
+            messages.append(msg.model_dump(exclude_none=True))
+            for call in msg.tool_calls:
+                output = _external_tool(call.function.name, call.function.arguments, trace, on_event, key, cache)
+                messages.append(dict(role="tool", tool_call_id=call.id, content=output))
+        else:
+            resp = _api_call(client.responses.create, provider, model, input=messages, instructions=instructions,
+                             tools=RESPONSE_TOOL_SPECS, tool_choice="none" if final_round else "auto",
+                             store=False, max_output_tokens=2000, include=["reasoning.encrypted_content"])
+            if resp.status in ("incomplete", "failed"):
+                return "모델 응답이 완료되지 않았습니다. 질문을 나눠서 해 주세요.", trace
+            calls = [item for item in resp.output if item.type == "function_call"]
+            if not calls:
+                return redact_keys(resp.output_text or "", key), trace
+            messages.extend(item.model_dump(exclude_none=True) for item in resp.output)
+            for call in calls:
+                output = _external_tool(call.name, call.arguments, trace, on_event, key, cache)
+                messages.append(dict(type="function_call_output", call_id=call.call_id, output=output))
     return "도구 호출이 너무 많아 멈췄습니다. 질문을 나눠서 해 주세요.", trace

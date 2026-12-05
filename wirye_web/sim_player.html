@@ -211,8 +211,8 @@ function tramPos(p, t) {
   return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 }
 function tramPopup(o) {
-  const p = o.tr.pts, i = p.findIndex(x => x[0] > cur);
-  const nxt = i >= 0 ? `${o.tr.stops[i]} ${hhmm(p[i][0])}` : "종점 도착";
+  const next = o.tr.stops.find(stop => stop[0] > cur);
+  const nxt = next ? `${next[1]} ${hhmm(next[0])}` : "종점 도착";
   return `<div class="pop"><h5>${o.tr.route}</h5><table><tr><td>행선지</td><td>${o.tr.head}</td></tr>` +
     `<tr><td>다음 정거장</td><td>${nxt}</td></tr><tr><td>시간표</td><td>가정값 (도시기반시설본부 문의 기반)</td></tr></table></div>`;
 }

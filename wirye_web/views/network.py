@@ -1,5 +1,6 @@
 """교통망 모드: 버스·DRT 정류장 레이어, 지도에서 누른 곳의 시간표·연결 정보."""
 from datetime import time as dtime
+import math
 
 import altair as alt
 import folium
@@ -12,6 +13,57 @@ from views.common import DRT_COLORS, DRT_HEX, TRAM, chart, drt_geometry, dist_m,
 
 CLICK_TOL_M = 35
 LAYERS = ["DRT 정류장", "버스 정류장", "버스 노선"]
+R03_STOP_ID = "R03-S01"
+COORDINATE_MAP = "net_coordinate_map"
+
+
+def _picked_coordinates(event):
+    point = (event or {}).get("last_clicked")
+    if not isinstance(point, dict):
+        return None
+    lat, lon = point.get("lat"), point.get("lng")
+    if not all(type(value) in (float, int) and math.isfinite(value) for value in (lat, lon)):
+        return None
+    if -90 <= lat <= 90 and -180 <= lon <= 180:
+        return lat, lon
+    return None
+
+
+def coordinate_mode_active():
+    return bool(st.session_state.get("net_coordinate_mode"))
+
+
+def r03_picker_focus():
+    stops = router.drt_legs()
+    matches = stops[(stops["route_id"] == "R03") & (stops["stop_id"] == R03_STOP_ID)]
+    if matches.empty:
+        return None
+    stop = matches.iloc[0]
+    return float(stop.latitude), float(stop.longitude), 17
+
+
+def _reset_coordinate_click():
+    st.session_state.pop(COORDINATE_MAP, None)
+
+
+def _coordinate_picker():
+    focus = r03_picker_focus()
+    candidate = _picked_coordinates(st.session_state.get(COORDINATE_MAP))
+    header("좌표 확인 모드", "지도에서 확인할 지점을 클릭하세요.")
+    group = folium.FeatureGroup(name="좌표 확인", control=False)
+    if focus:
+        current = focus[:2]
+        st.caption(f"{R03_STOP_ID} 현재 위치 · {current[0]:.7f}, {current[1]:.7f}")
+        folium.CircleMarker(current, radius=11, color="#17334C", weight=3, fill=False).add_to(group)
+    if candidate:
+        coordinates = f"{candidate[0]:.7f}, {candidate[1]:.7f}"
+        st.caption("위도, 경도 · 우측 복사 버튼으로 좌표를 복사할 수 있습니다.")
+        st.code(coordinates, language=None)
+        if focus:
+            st.caption(f"{R03_STOP_ID} 현재 위치와 직선거리 {dist_m(*current, *candidate):,.0f}m")
+        folium.CircleMarker(candidate, radius=10, color="#B5453A", weight=3,
+                            fill=True, fill_opacity=0.3).add_to(group)
+    return group
 
 
 def _bus_routes():
@@ -23,6 +75,7 @@ def _bus_routes():
 def controls():
     st.session_state.setdefault("net_layers", LAYERS[:2])
     with st.popover("지도 설정", icon=":material/layers:"):
+        st.toggle("좌표 확인 모드", key="net_coordinate_mode", on_change=_reset_coordinate_click)
         st.pills("레이어", LAYERS, selection_mode="multi", key="net_layers")
         bus = _bus_routes()
         st.session_state.setdefault("net_bus", bus["노선"].head(3).tolist())
@@ -48,8 +101,10 @@ def layer():
                                 fill_opacity=1, tooltip=f"버스 정류장 · {r.stop_name}").add_to(fg)
             points.append((r.lat, r.lon, "bus", r.stop_id, r.stop_name))
     if "DRT 정류장" in layers:
+        coordinate_mode = coordinate_mode_active()
         for r in router.drt_legs().itertuples():
             folium.Marker([r.latitude, r.longitude], tooltip=f"DRT {r.route_id} · {r.stop_name} → {r.destination_name}",
+                          bubbling_mouse_events=coordinate_mode,
                           icon=folium.Icon(color=DRT_COLORS.get(r.route_id, "gray"), icon="bus", prefix="fa")).add_to(fg)
             points.append((r.latitude, r.longitude, "drt", r.stop_id, r.stop_name))
     return fg, points
@@ -69,8 +124,13 @@ def _upcoming(dep, t0, minutes=60):
     return dep[(dep["dep"] >= t0) & (dep["dep"] < t0 + minutes * 60)]
 
 
-@st.cache_data
 def key_results() -> dict:
+    return _key_results(w.file_version(w.PROC / "rq2_batch_summary.csv"),
+                        w.file_version(w.PROC / "route_speed" / "route_factors.csv"))
+
+
+@st.cache_data(max_entries=4)
+def _key_results(rq2_version, speed_version) -> dict:
     """첫 화면 핵심 결과 3개 (결과 파일에서 계산)."""
     out = {}
     try:
@@ -219,8 +279,10 @@ def _route(rid, name):
 
 def run():
     fg, points = layer()
-    handle_click(points)
     with scroll_panel():
+        if coordinate_mode_active():
+            return [fg, _coordinate_picker()]
+        handle_click(points)
         sel = st.session_state.get("net_selected")
         if not sel:
             _overview()

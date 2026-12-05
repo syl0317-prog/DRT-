@@ -181,8 +181,11 @@ def save_stop(stop_id, latitude, longitude, expected_revision, path=None):
         raise ValueError('R03/R04 및 복정역 후보만 수정할 수 있습니다.')
     lat, lon = coordinates(latitude, longitude)
     with edit(expected_revision, path) as data:
+        name = data['stops'].get(stop_id, {}).get('name')
         data['stops'][stop_id] = dict(latitude=lat, longitude=lon, source=SOURCE,
             updated_at=datetime.now(timezone.utc).isoformat(), access_status='검증 필요')
+        if name:
+            data['stops'][stop_id]['name'] = name
         affected = (stop_id[:3],)
         for rid in affected:
             data['roads'].pop(rid, None)

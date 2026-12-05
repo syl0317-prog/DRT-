@@ -6,8 +6,8 @@ NAMES = {'R03': '위례 북서부 → 복정역', 'R04': '위례 중서부 → �
 DESTINATION = 'BOKJEONG'
 DESTINATIONS = {'R03': 'R03-BOKJEONG', 'R04': 'R04-BOKJEONG'}
 STOPS = [
-    dict(stop_id='R03-S01', name='위례포레샤인 23단지 인근', route_id='R03', position=1,
-         address='위례순환로 477 주변', source='사용자 최종 설계안 · 네이버 지도 표시 위치 미수신'),
+    dict(stop_id='R03-S01', name='위례순환로 인근', route_id='R03', position=1,
+         address=None, source='사용자 확정 표시 위치'),
     dict(stop_id='R03-S02', name='서울송례초등학교 인근', route_id='R03', position=2,
          address=None, source='사용자 최종 설계안 · GITS 송례초교사거리는 도로 구간명만 확인'),
     dict(stop_id='R04-S01', name='위례중앙푸르지오 인근', route_id='R04', position=1,
@@ -40,6 +40,8 @@ def apply_candidate(stop, settings):
         stop.update(latitude=candidate['latitude'], longitude=candidate['longitude'],
                     source=candidate['source'], updated_at=candidate['updated_at'],
                     coordinate_status='사용자 지정 후보 좌표 · 검증 필요')
+        if candidate.get('name'):
+            stop['name'] = candidate['name']
         if candidate.get('inherited_from'):
             stop['coordinate_status'] = '기존 공통 복정역에서 복사한 초기 후보 · 검증 필요'
     return stop

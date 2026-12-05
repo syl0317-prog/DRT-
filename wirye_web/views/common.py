@@ -167,15 +167,18 @@ def note(text: str):
 
 
 # ── 통합 검색 · 선택 강조 ───────────────────────────────────────
-@st.cache_data(show_spinner=False)
 def drt_geometry() -> dict:
-    import json
-    path = w.PROC / "drt_routes_geometry.json"
-    return json.loads(path.read_text(encoding="utf-8"))["routes"] if path.exists() else {}
+    import router
+    return router.drt_geometry()
 
 
-@st.cache_data(show_spinner=False)
 def search_index() -> dict:
+    import router
+    return _search_index(router.drt_stops_version())
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _search_index(version) -> dict:
     """검색어 → (종류, id, lat, lon, 이름). 정류장·노선·아파트 단지를 한 목록으로."""
     import router
     idx = {}
