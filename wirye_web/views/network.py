@@ -101,6 +101,9 @@ def layer():
                                 fill_opacity=1, tooltip=f"버스 정류장 · {r.stop_name}").add_to(fg)
             points.append((r.lat, r.lon, "bus", r.stop_id, r.stop_name))
     if "DRT 정류장" in layers:
+        for rid, geometry in drt_geometry().items():
+            folium.PolyLine(geometry["path"], color=DRT_HEX[rid], weight=4, opacity=0.85,
+                            interactive=False).add_to(fg)
         coordinate_mode = coordinate_mode_active()
         for r in router.drt_legs().itertuples():
             folium.Marker([r.latitude, r.longitude], tooltip=f"DRT {r.route_id} · {r.stop_name} → {r.destination_name}",

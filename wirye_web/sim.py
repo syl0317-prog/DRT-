@@ -14,7 +14,6 @@
 """
 from __future__ import annotations
 
-import json
 import math
 import random
 import statistics as stats
@@ -25,7 +24,6 @@ import pandas as pd
 import router
 import webdata as w
 
-GEOMETRY = router.DRT_GEOMETRY
 TRIP_RATE = 2.0           # 1인 하루 통행 (수도권 평균 수준 가정)
 TRANSFER_S = 60           # DRT 하차 → 트램 승차 최소 시간
 TURNAROUND_MIN = 4.0      # 환승역 회차 (스마트카드 분석과 같은 가정)
@@ -45,7 +43,8 @@ def _dist(a_lat, a_lon, b_lat, b_lon):
 
 def load_inputs() -> dict:
     """노선(정류장 순서·차내시간·도로 형상), 환승역 트램 출발, 혼잡계수, 정류장 이용권 인구."""
-    geo = json.loads(w.require(GEOMETRY, "`scripts/export_drt_geometry.py` 를 실행하세요.").read_text(encoding="utf-8"))["routes"]
+    w.require(router.DRT_GEOMETRY, "`scripts/export_drt_geometry.py` 를 실행하세요.")
+    geo = router.drt_geometry()
     legs = router.drt_legs()
     # 정차시간은 혼잡과 무관하므로 도로 주행시간과 나눠 씀 (snapshot 의 road_min, dwell_min)
     snap = pd.read_csv(router.DRT_LEGS_SNAPSHOT, encoding="utf-8-sig", dtype={"stop_id": str}).set_index("stop_id")
