@@ -19,6 +19,7 @@ WINDOWS = {"출근 07~09시": (7, 9), "퇴근 17~19시": (17, 19)}
 REPS = operations.REPS
 # 운행마다 차내시간이 흔들리는 폭. 신호·승하차·사고 같은 모형 밖 요인을 대신함
 VARIATION = {"이상적 ±10%": 0.10, "현실 ±20%": 0.20, "편차 큼 ±30%": 0.30}
+ARRIVAL = {"무작위 도착": 0.0, "절반 시간표 확인": 0.5, "모두 시간표 확인": 1.0}
 METRICS = ["승객", "평균대기_분", "환승성공률", "운행", "트램놓친_운행", "평균재차", "미수송"]
 
 
@@ -31,7 +32,7 @@ def _inputs(version):
     return sim.load_inputs()
 
 
-def parameters(window, day, plan_day, buffer_min, vehicles, capacity, source, rate, sigma=0.20):
+def parameters(window, day, plan_day, buffer_min, vehicles, capacity, source, rate, sigma=0.20, informed=0.0):
     inp = inputs()
     demand = sim.smartcard_demand(inp, rate) if source == "스마트카드" else sim.public_demand(inp, rate)
     if demand is None:
@@ -39,7 +40,7 @@ def parameters(window, day, plan_day, buffer_min, vehicles, capacity, source, ra
     h0, h1 = WINDOWS[window]
     return sim.Params(start_h=h0, end_h=h1, day=day, plan_day=plan_day, buffer_min=buffer_min,
                    vehicles=vehicles, capacity=capacity, demand=demand,
-                   trip_sigma=sigma)
+                   trip_sigma=sigma, informed=informed)
 
 def simulate(*args):
     return _simulate(router.drt_input_version(), *args)
@@ -119,7 +120,7 @@ def player_html(res, args) -> str:
                         station=r["station"]) for rid, r in inp["routes"].items()}
     tram_stops = sorted({(round(x.lat, 6), round(x.lon, 6)) for rid in TRAM for x in w.route_stops(rid).itertuples()})
     scenario = (f"{args[0]} · 실제 {args[1]} · 시간표 {args[2]} 기준 · 여유 {args[3]:g}분 · {fleet_label(args[4])} · "
-                f"운행 변동 ±{args[8]:.0%} · 수요 {args[6]}")
+                f"운행 변동 ±{args[8]:.0%} · 시간표 보고 오는 승객 {(args[9] if len(args) > 9 else 0):.0%} · 수요 {args[6]}")
     data = dict(
         center=CENTER, zoom=ZOOM, t0=h0 * 3600, t1=h1 * 3600, dongs=w.load_dongs(), capacity=args[5],
         turnaround=sim.TURNAROUND_MIN * 60, reps=res["reps"], scenario=scenario,
@@ -153,11 +154,15 @@ def run():
                 days = ["보통 날", "느린 날"]
                 day = c1.segmented_control("실제 도로", days, default=days[0], key="sim_day")
                 plan = c2.segmented_control("시간표 기준", days, default=days[0], key="sim_plan")
-                vehicles = {rid: col.number_input(rid, 1, 3, 1, key=f"sim_{rid}", help="배정 차량 대수")
+                vehicles = {rid: col.number_input(rid, 1, 3, 2, key=f"sim_{rid}", help="배정 차량 대수 (기본 2대)")
                             for rid, col in zip(operations.ROUTES, st.columns(4))}
                 c1, c2 = st.columns(2)
                 buffer = c1.slider("환승 여유(분)", 1.0, 10.0, 3.0, 0.5, key="sim_buffer")
                 variation = c2.selectbox("운행 변동", list(VARIATION), index=1, key="sim_var")
+                arrival = st.segmented_control(
+                    "승객 도착", list(ARRIVAL), default="무작위 도착", key="sim_arrival",
+                    help="무작위 = 시간표를 안 보고 아무 때나 옴 (대기 = 배차간격의 절반 안팎, 보수적). "
+                         "시간표 확인 = 앱·시간표를 보고 계획 정차 1~3분 전에 나옴 (차가 늦으면 더 기다림)") or "무작위 도착"
                 if source == "스마트카드":
                     rate = st.slider("DRT 전환율", 0.1, 0.6, 0.3, 0.05, key="sim_share")
                 else:
@@ -170,7 +175,7 @@ def run():
                 find = c2.form_submit_button("운영 조건 탐색", width="stretch")
             note("탐색 범위 · 현재 배정, 노선별 1대 증차, 전 노선 1대 증차(노선당 최대 3대) × 현재·2·4·6분 × 두 시간표 기준. 최대 48개 조건, 조건당 30회.")
             args = (window or next(iter(WINDOWS)), day or days[0], plan or days[0], buffer, vehicles,
-                    11, source, rate, VARIATION[variation])
+                    11, source, rate, VARIATION[variation], ARRIVAL[arrival])
             if execute or find or st.session_state.get("sim_input_version") != version:
                 with st.spinner("시뮬레이션 중…"):
                     if source == "스마트카드":
@@ -187,7 +192,7 @@ def run():
                 st.session_state.sim_active = args, res, goal, wait, search
                 st.session_state.sim_input_version = version
                 hist = st.session_state.setdefault("sim_runs", {})
-                label = f"{args[0]} · {source} {rate:g} · 도로 {args[1]} · 시간표 {args[2]} · {buffer:g}분 · {fleet_label(vehicles)} · ±{args[8]:.0%}"
+                label = f"{args[0]} · {source} {rate:g} · 도로 {args[1]} · 시간표 {args[2]} · {buffer:g}분 · {fleet_label(vehicles)} · ±{args[8]:.0%} · {arrival}"
                 hist[label] = {"조건": label, **{k: res["mean"][k] for k in ("환승성공률", "평균대기_분", "미수송")}}
                 if execute or find:
                     st.success("계산 완료 · 실행 결과 탭에서 확인하세요.")
@@ -201,7 +206,8 @@ def run():
 def render_results(args, res, goal, wait, search):
     m, sd = res["mean"], res["sd"]
     section("운영 성과", f"{args[0]} · {args[6]} {args[7]:g} · {REPS}회 평균 · 변동 ±{args[8]:.0%}")
-    st.caption(f"{fleet_label(args[4])} · 여유 {args[3]:g}분 · 도로 {args[1]} · 시간표 {args[2]}")
+    st.caption(f"{fleet_label(args[4])} · 여유 {args[3]:g}분 · 도로 {args[1]} · 시간표 {args[2]} · "
+               f"시간표 보고 오는 승객 {args[9] if len(args) > 9 else 0:.0%}")
     st.caption(f"판정 기준 · 환승 {goal:.0%} 이상 · 평균 대기 {wait:g}분 이하")
     if args[8] <= 0.10:
         note("운행 변동 ±10%는 이상적 조건의 상한 추정입니다.")

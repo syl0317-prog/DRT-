@@ -176,7 +176,7 @@ def bus_demand(route_id: str | None = None, shift_share: float = 0.3) -> dict:
                 안내="수요·필요 차량은 웹의 '교통카드 이용' 화면에서 직접 확인하세요. 공개 자료 기반 수요로는 simulate_drt 를 쓸 수 있습니다.")
 
 
-def _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles):
+def _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles, informed=0.0):
     from views.simulation import inputs
     inp = inputs()
     start, end = (17, 19) if window == "퇴근" else (7, 9)
@@ -190,26 +190,29 @@ def _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate,
                            plan_day="느린 날" if "느린" in plan_day else "보통 날",
                            buffer_min=max(1, min(float(buffer_min), 10)), vehicles=counts,
                            capacity=11, demand=sim.public_demand(inp, rate),
-                           trip_sigma=max(0.05, min(float(variation), 0.40)))
+                           trip_sigma=max(0.05, min(float(variation), 0.40)),
+                           informed=max(0.0, min(float(informed), 1.0)))
 
 
 def simulate_drt(window: str = "출근", road_day: str = "보통 날", plan_day: str = "보통 날", buffer_min: float = 3.0,
-                 vehicles: int = 1, usage_rate: float = 0.004, variation: float = 0.20,
-                 route_vehicles: dict | None = None) -> dict:
-    inp, params = _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles)
+                 vehicles: int = 2, usage_rate: float = 0.004, variation: float = 0.20,
+                 route_vehicles: dict | None = None, informed: float = 0.0) -> dict:
+    inp, params = _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles,
+                                 informed)
     result = sim.run(inp, params, reps=operations.REPS, record=False)
     routes = operations.diagnostics(result, 0.90, 10)
     return dict(조건=dict(시간대=window, 실제도로=params.day, 시간표기준=params.plan_day, 환승여유_분=params.buffer_min,
-                         노선별차량=params.vehicles, 운행변동=params.trip_sigma, 수요="공개 추정"),
+                         노선별차량=params.vehicles, 운행변동=params.trip_sigma, 시간표보고오는승객=params.informed, 수요="공개 추정"),
                 반복=operations.REPS, 평균=result["mean"], 표준편차=result["sd"],
                 진단기준=dict(환승성공률=0.90, 평균대기_분=10), 노선별=routes)
 
 
 def search_drt(target_success: float = 0.90, max_wait: float = 10, window: str = "출근",
                road_day: str = "보통 날", plan_day: str = "보통 날", buffer_min: float = 3.0,
-               vehicles: int = 1, usage_rate: float = 0.004, variation: float = 0.20,
-               route_vehicles: dict | None = None) -> dict:
-    inp, params = _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles)
+               vehicles: int = 2, usage_rate: float = 0.004, variation: float = 0.20,
+               route_vehicles: dict | None = None, informed: float = 0.0) -> dict:
+    inp, params = _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles,
+                                 informed)
     result = operations.search(inp, params, float(target_success), float(max_wait))
     result["rows"] = result["rows"][:5]
     result["status"] = ("목표 충족" if result["best"]["meets_target"] else
@@ -253,11 +256,13 @@ DRT_CONDITIONS = {
     "road_day": {"type": "string", "enum": ["보통 날", "느린 날"]},
     "plan_day": {"type": "string", "enum": ["보통 날", "느린 날"]},
     "buffer_min": {"type": "number", "minimum": 1, "maximum": 10},
-    "vehicles": {"type": "integer", "minimum": 1, "maximum": 3, "description": "노선별 지정이 없을 때 적용할 차량 대수"},
+    "vehicles": {"type": "integer", "minimum": 1, "maximum": 3, "description": "노선별 지정이 없을 때 적용할 차량 대수 (기본 2)"},
     "route_vehicles": {"type": "object", "properties": {
         rid: {"type": "integer", "minimum": 1, "maximum": 3} for rid in operations.ROUTES}, "additionalProperties": False},
     "usage_rate": {"type": "number", "minimum": 0.001, "maximum": 0.010},
     "variation": {"type": "number", "description": "운행 변동 폭 (기본 0.20)"},
+    "informed": {"type": "number", "minimum": 0, "maximum": 1,
+                 "description": "시간표·앱을 보고 계획 정차 1~3분 전에 나오는 승객 비율 (기본 0 = 모두 무작위 도착, 보수적)"},
 }
 TOOL_SPECS = [
     _fn("list_places", "경로 비교에 쓸 수 있는 출발지(단지·인구 밀집 격자)와 목적지(트램역·지하철역) 이름 목록", {}),
