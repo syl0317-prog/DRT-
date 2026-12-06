@@ -262,19 +262,36 @@ def _load_speed(route_version, viewt_version) -> dict:
     )
 
 
+SMARTCARD_MIN_DAILY = 5   # 하루 승차+하차 5건 미만 정류장·구간은 표시하지 않음
+
+
 @st.cache_data
 def load_smartcard() -> dict:
-    """위례 스마트카드 평일 버스·지하철 통행 집계 (build_smartcard_demand.py). 이용 조건상 git 에 없음."""
+    """위례 교통카드 평일 버스·지하철 통행 집계 (build_smartcard_demand.py).
+    공개 저장소에는 없음: 로컬은 data/processed/smartcard_wirye/, 배포 웹은 Streamlit Secrets [smartcard]
+    (scripts/build_smartcard_secrets.py 로 만든 값). 원자료는 어디에도 올리지 않음."""
+    import io
     d = PROC / "smartcard_wirye"
-    how = ("이 자료는 외부 공개가 금지되어 저장소에 없습니다. 조교님께 받은 원본을 `data/raw/smartcard/` 에 두고 "
-           "`scripts/build_smartcard_demand.py` 를 실행하세요.")
-    return dict(
-        hourly=pd.read_csv(require(d / "hourly.csv", how), encoding="utf-8-sig"),
-        stops=pd.read_csv(require(d / "stops.csv", how), encoding="utf-8-sig", dtype={"stop_id": str}),
-        drt=pd.read_csv(require(d / "drt_demand.csv", how), encoding="utf-8-sig"),
-        fleet=pd.read_csv(require(d / "fleet.csv", how), encoding="utf-8-sig"),
-        summary=json.loads(require(d / "summary.json", how).read_text(encoding="utf-8")),
-    )
+    if (d / "summary.json").exists():
+        read = lambda name: (d / name).read_text(encoding="utf-8-sig")
+    else:
+        try:
+            sec = st.secrets["smartcard"]
+        except Exception:
+            sec = None
+        if not sec:
+            raise MissingData("교통카드 집계가 없습니다 (로컬 파일·Secrets 모두 없음).")
+        keys = {"hourly.csv": "hourly_csv", "stops.csv": "stops_csv", "drt_demand.csv": "drt_csv",
+                "fleet.csv": "fleet_csv", "summary.json": "summary_json"}
+        read = lambda name: sec[keys[name]]
+    csv = lambda name, **kw: pd.read_csv(io.StringIO(read(name)), **kw)
+    stops = csv("stops.csv", dtype={"stop_id": str})
+    summary = json.loads(read("summary.json"))
+    if summary.get("subway_od_per_weekday"):
+        summary["subway_od_per_weekday"] = {k: v for k, v in summary["subway_od_per_weekday"].items()
+                                            if v >= SMARTCARD_MIN_DAILY}
+    return dict(hourly=csv("hourly.csv"), stops=stops[stops["합계"] >= SMARTCARD_MIN_DAILY].reset_index(drop=True),
+                drt=csv("drt_demand.csv"), fleet=csv("fleet.csv"), summary=summary)
 
 
 @st.cache_data

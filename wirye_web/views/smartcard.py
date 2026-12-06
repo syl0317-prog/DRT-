@@ -1,5 +1,5 @@
-"""대중교통 이용 모드 (스마트카드, 버스·지하철): 지도에 정류장별 승하차, 패널에 수요·필요 차량.
-이용 조건상 외부 공유 금지 자료라 원본이 있는 사람만 보입니다."""
+"""대중교통 이용 모드 (교통카드, 버스·지하철): 지도에 정류장별 승하차, 패널에 수요·필요 차량.
+원자료는 비공개. 집계값만 표시 (자료 제공 측 허락, 하루 5건 미만 정류장·구간 제외)."""
 import altair as alt
 import folium
 import pandas as pd
@@ -33,7 +33,8 @@ def run():
         header("교통카드 이용", "교통카드(TCD) 2024-05-20~24 평일 평균, 위례 4개 동 안 " +
                ("버스·지하철 통행 (지하철역 거여·장지·복정·남위례 포함)." if has_subway else "버스 통행 (지하철 통행 없음).") +
                " 위례 밖으로 나가거나 들어오는 통행은 없음.")
-        st.html('<div class="wy-note" style="border:0;margin:0;color:#B5453A">외부 공유 금지 자료 · 이 화면과 수치를 밖으로 옮기지 마세요</div>')
+        st.html('<div class="wy-note" style="border:0;margin:0">자료: 수도권 교통카드 이용내역(TCD, 한국교통안전공단) · '
+                '원자료 비공개, 집계값만 표시</div>')
         section("평일 통행")
         items = [("평일 하루 통행", f"{s['trips_per_weekday']:,}건")]
         if has_subway:
