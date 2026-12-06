@@ -33,8 +33,8 @@ def main():
     }
     lines = ["[smartcard]"]
     for k, v in parts.items():
-        assert "'''" not in v
-        lines.append(f"{k} = '''\n{v.strip()}\n'''")
+        # 한 항목 = 한 줄 (JSON 문자열은 TOML 기본 문자열로도 유효). 복사할 때 끝줄이 잘려 깨지는 일 방지
+        lines.append(f"{k} = {json.dumps(v.strip().replace(chr(13), ''), ensure_ascii=False)}")
     out = D / "secrets_snippet.toml"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"{out} ({out.stat().st_size:,} bytes, 정류장 {len(stops)}곳)")
