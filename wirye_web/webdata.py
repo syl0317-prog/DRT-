@@ -50,6 +50,24 @@ def hhmm(seconds: float) -> str:
 
 
 # ---------------------------------------------------------------- GTFS
+@st.cache_resource(show_spinner=False)
+def tram_alignment() -> dict:
+    """OSM track vertices and station indices shared by all maps."""
+    path = PROC / "wirye_tram_osm_alignment.json"
+    return json.loads(path.read_text(encoding="utf-8"))["routes"] if path.exists() else {}
+
+
+def tram_segment(route_id: str, from_stop: str, to_stop: str) -> list:
+    line = tram_alignment().get(route_id)
+    if line is None:
+        return []
+    a, b = (line["stop_indices"].get(stop) for stop in (from_stop, to_stop))
+    if a is None or b is None or a == b:
+        return []
+    points = line["points"][min(a, b):max(a, b) + 1]
+    return points if a < b else points[::-1]
+
+
 @st.cache_data(show_spinner="GTFS 를 읽는 중…")
 def load_feed() -> dict[str, pd.DataFrame]:
     how = ("`scripts/clip_gtfs_wirye.py` 로 위례 GTFS 를 만든 뒤 `scripts/build_tram_gtfs.py` 를 실행하세요 "
@@ -60,6 +78,11 @@ def load_feed() -> dict[str, pd.DataFrame]:
     stops = pd.read_csv(GTFS / "stops.txt", dtype=str, keep_default_na=False)
     stops["lat"] = stops["stop_lat"].astype(float)
     stops["lon"] = stops["stop_lon"].astype(float)
+    positions = {sid: line["points"][i] for line in tram_alignment().values()
+                 for sid, i in line["stop_indices"].items()}
+    mapped = stops["stop_id"].isin(positions)
+    if mapped.any():
+        stops.loc[mapped, ["lat", "lon"]] = [positions[sid] for sid in stops.loc[mapped, "stop_id"]]
     st_ = pd.read_csv(GTFS / "stop_times.txt", dtype=str, keep_default_na=False,
                       usecols=["trip_id", "stop_id", "stop_sequence", "departure_time"])
     st_["seq"] = st_["stop_sequence"].astype(int)
@@ -128,6 +151,8 @@ def route_summary() -> pd.DataFrame:
 @st.cache_data(max_entries=200)
 def route_path(route_id: str) -> list[list[float]]:
     """지도용 노선 선형 [[lat, lon], ...]. shapes.txt 가 있으면 가장 많이 쓰는 shape, 없으면 가장 긴 운행의 정류장 순서."""
+    if route_id in TRAM_ROUTES:
+        return tram_alignment().get(route_id, {}).get("points", [])
     f = load_feed()
     trips = f["trips"][f["trips"]["route_id"] == route_id]
     shapes = f["shapes"]
@@ -205,8 +230,21 @@ def load_access() -> dict:
     )
 
 
-@st.cache_data
+def file_version(path):
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_mtime_ns, info.st_size
+
+
 def load_speed() -> dict:
+    paths = (PROC / "route_speed" / name for name in ("route_factors.csv", "route_coverage.csv", "summary.json"))
+    return _load_speed(tuple(map(file_version, paths)), file_version(PROC / "viewt_speed" / "summary.json"))
+
+
+@st.cache_data(max_entries=4)
+def _load_speed(route_version, viewt_version) -> dict:
     """노선별 시간대 혼잡계수.
 
     factors: 노선을 실제 도로(KTDB 2024 시간대 속도)에 붙여 계산한 값 (build_route_road_speeds.py), 06~23시

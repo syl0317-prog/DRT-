@@ -74,11 +74,13 @@ class Network:
 
 
 @st.cache_resource(show_spinner="경로 탐색용 연결망을 만드는 중…")
-def network() -> Network:
+def network(include_tram: bool = True) -> Network:
     f = w.load_feed()
     stops = f["stops"].reset_index(drop=True)
     idx = {sid: i for i, sid in enumerate(stops["stop_id"])}
     st_ = f["stop_times"].sort_values(["trip_id", "seq"])
+    if not include_tram:
+        st_ = st_[~st_["route_id"].isin(w.TRAM_ROUTES)]
     trips = st_["trip_id"].astype("category")
     tcode = trips.cat.codes.to_numpy()
     same = tcode[1:] == tcode[:-1]
@@ -198,21 +200,30 @@ def trip_points(net: Network, leg: dict) -> list:
     return [[float(net.lat[i]), float(net.lon[i])] for i in stops]
 
 
-@st.cache_data(show_spinner=False)
-def _drt_geometry() -> dict:
+DRT_GEOMETRY = w.PROC / "drt_routes_geometry.json"
+
+
+def drt_geometry() -> dict:
+    return _drt_geometry(w.file_version(DRT_GEOMETRY))
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _drt_geometry(version) -> dict:
     import json
-    p = w.PROC / "drt_routes_geometry.json"
-    return json.loads(p.read_text(encoding="utf-8"))["routes"] if p.exists() else {}
+    return json.loads(DRT_GEOMETRY.read_text(encoding="utf-8"))["routes"] if version is not None else {}
 
 
 def drt_points(route_id: str, board, station) -> list:
     """DRT 승차 정류장 → 트램역 구간을 실제 도로 선형에서 잘라 냅니다 (선형 없으면 직선)."""
-    g = _drt_geometry().get(route_id)
+    g = drt_geometry().get(route_id)
     if not g:
         return [list(board), list(station)]
     path = g["path"]
+    for stop, waypoint in zip(g["stops"], g.get("snapped_waypoints", [])):
+        if (stop["lat"], stop["lon"]) == tuple(board):
+            return path[path.index([waypoint["latitude"], waypoint["longitude"]]):]
     near = min(range(len(path)), key=lambda i: (path[i][0] - board[0]) ** 2 + (path[i][1] - board[1]) ** 2)
-    return [list(board)] + [list(p) for p in path[near:]] + [[float(station[0]), float(station[1])]]
+    return [list(board)] + [list(p) for p in path[near:]]
 
 
 @dataclass
@@ -261,7 +272,13 @@ def describe(net: Network, origin, dest, t0, access, legs, last_stop, egress_s, 
         rows.append(dict(구분="승차", 내용=f"{name}{' (' + head + ' 방면)' if head else ''}: {net.stop_names[f_]} → {net.stop_names[to]}",
                          시작=w.hhmm(leg["start"]), 끝=w.hhmm(leg["end"]), 분=round((leg["end"] - leg["start"]) / 60, 1)))
         kind = "tram" if str(name).startswith("위례선") else ("rail" if "호선" in str(name) or "선" == str(name)[-1:] else "bus")
-        path.append((kind, trip_points(net, leg)))
+        if kind == "tram":
+            route_id = next((rid for rid, label in w.TRAM_ROUTES.items() if label == name), None)
+            points = w.tram_segment(route_id, net.stop_ids[f_], net.stop_ids[to])
+        else:
+            points = trip_points(net, leg)
+        if points:
+            path.append((kind, points))
         t = leg["end"]
     walk += egress_s
     rows.append(dict(구분="걷기", 내용=f"{net.stop_names[last_stop]} → 목적지", 시작=w.hhmm(t), 끝=w.hhmm(t + egress_s), 분=round(egress_s / 60, 1)))
@@ -275,9 +292,9 @@ def describe(net: Network, origin, dest, t0, access, legs, last_stop, egress_s, 
                         환승=max(transfers, 0)))
 
 
-def transit(origin, dest, t0: int, scenario="현행"):
+def transit(origin, dest, t0: int, scenario="현행", include_tram: bool = True):
     """걷기 + GTFS 대중교통만으로 가장 빨리 도착하는 경로."""
-    net = network()
+    net = network() if include_tram else network(False)
     acc = stops_near(net, *origin)
     egr = {i: s for i, s, _ in stops_near(net, *dest)}
     if not acc or not egr:
@@ -312,8 +329,21 @@ def drt_legs_live() -> pd.DataFrame:
     return d[d["ride_min"].notna() & d["latitude"].notna()][DRT_LEG_COLS].reset_index(drop=True)
 
 
-@st.cache_data(show_spinner=False)
 def drt_legs() -> pd.DataFrame:
+    return _drt_legs(drt_stops_version())
+
+
+def drt_stops_version():
+    return w.file_version(DRT_LEGS_SNAPSHOT), w.file_version(w.PROJECT / "data/derived/new_route_settings/locations.json")
+
+
+def drt_input_version():
+    return (drt_stops_version(), w.file_version(DRT_GEOMETRY),
+            w.file_version(w.PROC / "route_speed" / "route_factors.csv"))
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _drt_legs(version) -> pd.DataFrame:
     """R01~R04 DRT 승차 정류장 → 트램 환승역 차내시간.
 
     팀원 모두 같은 값을 쓰도록 git 에 있는 스냅샷(data/processed/drt_legs_snapshot.csv)을 먼저 읽습니다.
@@ -336,6 +366,11 @@ def drt_legs() -> pd.DataFrame:
 SPEED_SCENARIOS = {"모형 그대로": None, "보통 날 (중앙값)": "k_보통날", "느린 날 (하위 15%)": "k_느린날"}
 
 
+@st.cache_resource(show_spinner=False, max_entries=4)
+def _routing_speed_factors(version):
+    return w.load_speed()["factors"].set_index(["route_id", "시각"])
+
+
 def speed_factor(route_id: str, t: float, scenario: str) -> tuple[float, float, str]:
     """(시간표 계획용 k, 실제 운행 k, 설명).
 
@@ -348,13 +383,25 @@ def speed_factor(route_id: str, t: float, scenario: str) -> tuple[float, float, 
     if col is None:
         return 1.0, 1.0, "모형 그대로"
     try:
-        f = w.load_speed()["factors"]
+        f = _routing_speed_factors(w.file_version(w.PROC / "route_speed" / "route_factors.csv"))
     except w.MissingData:
         return 1.0, 1.0, "도로 속도 자료 없음 · 모형 그대로"
-    row = f[(f["route_id"] == route_id) & (f["시각"] == int(t // 3600))]
-    if row.empty:
+    key = (route_id, int(t // 3600))
+    if key not in f.index:
         return 1.0, 1.0, "도로 속도 시간대 밖 · 모형 그대로"
-    return float(row["k_보통날"].iat[0]), float(row[col].iat[0]), f"도로 속도 {scenario} ×{float(row[col].iat[0]):.2f}"
+    row = f.loc[key]
+    real = float(row[col])
+    return float(row["k_보통날"]), real, f"도로 속도 {scenario} ×{real:.2f}"
+
+
+@st.cache_resource(show_spinner=False)
+def _tram_departures_by_stop():
+    departures = w.load_feed()["stop_times"]
+    tram = departures[departures["route_id"].isin(w.TRAM_ROUTES)]
+    schedules = {}
+    for (stop_id, _, _), group in tram.groupby(["stop_id", "route_id", "direction_id"]):
+        schedules.setdefault(stop_id, []).append(np.sort(group["dep"].unique()))
+    return schedules
 
 
 def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R01", "R02", "R03", "R04"),
@@ -365,7 +412,7 @@ def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R
     if legs.empty:
         return None
     legs = legs[legs["route_id"].isin(routes)]
-    feed_dep = w.load_feed()["stop_times"]
+    schedules = _tram_departures_by_stop()
     egr = {i: s for i, s, _ in stops_near(net, *dest)}
     if not egr:
         return None
@@ -379,10 +426,8 @@ def with_drt(origin, dest, t0: int, buffer_min: float = 3.0, routes: tuple = ("R
         k_plan, k_real, k_note = speed_factor(r.route_id, at_stop, speed)
         ride_plan, ride = r.ride_min * 60 * k_plan, r.ride_min * 60 * k_real
         ti = net.index[r.tram_stop]
-        tram = feed_dep[(feed_dep["stop_id"] == r.tram_stop) & feed_dep["route_id"].str.startswith("TRAM_")]
         # 트램 방향마다 따로 맞춥니다. 한쪽 방향 트램에 맞춘 DRT 를 타고 반대 방향으로 갔다 돌아오는 경로를 막기 위해서입니다.
-        for _, grp in tram.groupby(["route_id", "direction_id"]):
-            tram_deps = np.sort(grp["dep"].unique())
+        for tram_deps in schedules.get(r.tram_stop, ()):
             # DRT 는 트램 출발 buffer 분 전에 환승역에 닿도록 정류장을 출발 → 정류장 출발 = 트램 출발 - buffer - 계획 차내시간
             stop_deps = tram_deps - buffer_min * 60 - ride_plan
             k = np.searchsorted(stop_deps, at_stop)
@@ -460,6 +505,45 @@ def compare(origin, dest, t0: int, buffer_min: float = 3.0, speed: str = "모형
     if plan is not None and plan is base:
         plan = Journey("DRT 포함", base.total_s, base.arrive_s, base.legs, base.path, base.breakdown)
     return base, plan, drt
+
+
+STAGES = ("버스·지하철", "트램 추가", "트램+DRT 추가")
+
+
+def departure_times(hour: int) -> tuple:
+    return tuple(hour * 3600 + m * 60 for m in range(0, 120, 10))
+
+
+def compare_stages(origin, dest, t0, buffer_min=3.0, speed="모형 그대로"):
+    bus_rail = transit(origin, dest, t0, STAGES[0], include_tram=False)
+    tram, plan, drt = compare(origin, dest, t0, buffer_min, speed)
+    if tram:
+        tram.scenario = STAGES[1]
+    if plan:
+        plan.scenario = STAGES[2]
+    return (bus_rail, tram, plan), drt
+
+
+def batch_stages(dest_lat, dest_lon, times, buffer, speed):
+    return _batch_stages(dest_lat, dest_lon, times, buffer, speed, drt_input_version())
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _batch_stages(dest_lat, dest_lon, times, buffer, speed, version):
+    rows = []
+    for origin in origins().itertuples():
+        samples = []
+        for t in times:
+            stages, _ = compare_stages((origin.lat, origin.lon), (dest_lat, dest_lon), t, buffer, speed)
+            if all(stages):
+                samples.append([j.total_s / 60 for j in stages])
+        values = np.array(samples).reshape(-1, 3)
+        averages = values.mean(axis=0) if len(values) else [math.nan] * 3
+        base, tram, drt = averages
+        rows.append(dict(출발지=origin.label, 구분=origin.구분, lat=origin.lat, lon=origin.lon,
+                         버스지하철_분=base, 트램포함_분=tram, DRT포함_분=drt, 단축_분=base - drt,
+                         DRT추가단축_분=tram - drt, 비교시각수=len(samples)))
+    return pd.DataFrame(rows).round(2)
 
 
 if __name__ == "__main__" and "--snapshot" in sys.argv:
