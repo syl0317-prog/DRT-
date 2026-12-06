@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 import webdata as w
-from views.common import chart, header, legend, metrics, note, scroll_panel, section, table
+from views.common import map_legend, square_marker, chart, header, legend, metrics, note, scroll_panel, section, table
 
 BINS = [(300, "#1a9850", "300m 이하"), (700, "#91cf60", "~700m"), (1000, "#fee08b", "~1km"),
         (1500, "#fc8d59", "~1.5km"), (10**9, "#d73027", "1.5km 넘음")]
@@ -79,6 +79,10 @@ def run():
                             weight=0, tooltip=f"{r.행정동} · 인구 {r.인구} · {target} {d:.0f} m "
                                               f"({getattr(r, f'{target}_가장가까운')})").add_to(fg)
     for r in apts.dropna(subset=["lat", "lon"]).itertuples():
-        folium.Marker([r.lat, r.lon], tooltip=f"{r.단지명} · 트램역 {r.트램역_보행m:.0f} m",
-                      icon=folium.Icon(color="lightgray", icon="building", prefix="fa")).add_to(fg)
+        square_marker(r.lat, r.lon, 9, "#ffffff", tooltip=f"{r.단지명} · 트램역 {r.트램역_보행m:.0f} m").add_to(fg)
+    if view == "취약지역 히트맵":
+        items = [("grad", "linear-gradient(90deg,#FDE7A9,#F08A4B,#B5453A,#7A1F1A)", f"트램역 {lim} m 넘는 인구")]
+    else:
+        items = [("dot", c, f"{target} {lab}") for _, c, lab in BINS]
+    map_legend(items + [("sq", "#ffffff; border:1.5px solid #1c2733", "아파트 단지 (네모)")])
     return [fg]

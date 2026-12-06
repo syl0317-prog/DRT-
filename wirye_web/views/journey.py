@@ -10,7 +10,7 @@ import streamlit as st
 
 import router as r
 import webdata as w
-from views.common import DRT_HEX, chart, header, legend, metrics, note, scroll_panel, section
+from views.common import DRT_HEX, map_legend, chart, header, legend, metrics, note, scroll_panel, section
 
 MODE_COLOR = {"walk": "#3A434D", "bus": "#337EAF", "rail": "#3A434D", "tram": "#7B2D8E"}
 MODE_NAME = {"walk": "걷기", "bus": "버스", "rail": "지하철", "tram": "트램"}
@@ -178,6 +178,7 @@ def run():
 
     # 지도 레이어
     st.session_state["jr_focus"] = None
+    items = []
     if base is not None or drt is not None:
         show = st.session_state.get("jr_show") or "② DRT 포함"
         draw = []
@@ -187,6 +188,12 @@ def run():
             draw.append((plan, False))
         for j, faint in draw:
             _draw_journey(fg, j, faint)
+        for kind in dict.fromkeys(k for j, _ in draw for k, _ in j.path):   # 지도에 실제로 그린 구간만 범례에
+            color, name = _style(kind)
+            if kind != "tram":
+                items.append(("dash" if kind == "walk" else "ln", color, name))
+        if show == "둘 다":
+            items.append(("ln", "#c0c4c9", "흐린 선 = ① 현행"))
         st.session_state["jr_focus"] = _fit([p for j, _ in draw for _, pts in j.path for p in pts] or [[o.lat, o.lon], [d.lat, d.lon]])
     folium.Marker([o.lat, o.lon], tooltip=f"출발 · {o.label}", icon=folium.Icon(color="green", icon="home", prefix="fa")).add_to(fg)
     folium.Marker([d.lat, d.lon], tooltip=f"목적지 · {d.label}", icon=folium.Icon(color="black", icon="flag", prefix="fa")).add_to(fg)
@@ -195,4 +202,7 @@ def run():
             folium.CircleMarker([x.lat, x.lon], radius=9, color="white", weight=2, fill=True, fill_opacity=0.95,
                                 fill_color=_gain_color(x.단축_분),
                                 tooltip=f"{x.출발지} · 현행 {x.현행_분}분 → DRT 포함 {x.DRT포함_분}분 (단축 {x.단축_분}분)").add_to(fg)
+        items += [("dot", c, f"출발지 단축 {t}") for c, t in
+                  [("#1a9850", "3분 이상"), ("#a6d96a", "1~3분"), ("#fdae61", "1분 미만"), ("#9e9e9e", "효과 없음")]]
+    map_legend(items + [("dot", "#72af26", "출발지 (집 핀)"), ("dot", "#303030", "목적지 (깃발 핀)")])
     return [fg]

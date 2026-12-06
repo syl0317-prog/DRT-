@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 import webdata as w
-from views.common import DRT_HEX, chart, header, legend, metrics, note, scroll_panel, section, table
+from views.common import DRT_HEX, map_legend, square_marker, chart, header, legend, metrics, note, scroll_panel, section, table
 
 DONG_COLORS = {"장지동": "#1f77b4", "거여동": "#2ca02c", "창곡동": "#d62728", "학암동": "#9467bd", "복정동": "#8c564b"}
 
@@ -14,10 +14,17 @@ DONG_COLORS = {"장지동": "#1f77b4", "거여동": "#2ca02c", "창곡동": "#d6
 def run():
     try:
         sc = w.load_smartcard()
-    except w.MissingData as exc:
-        header("교통카드 이용", "교통카드(TCD) 위례 내부 통행 분석")
-        section("자료 없음")
-        st.info(str(exc), icon=":material/lock:")
+    except w.MissingData:
+        with scroll_panel():
+            # 공개 웹: 이용 조건상 원본·집계·수치를 올릴 수 없어 분석 내용만 안내 (개발용 경로·명령은 보이지 않게)
+            header("교통카드 이용", "교통카드(TCD) 승하차 기록으로 위례 안 버스·지하철 통행과 DRT 잠재 수요를 분석한 화면입니다.")
+            section("공개 웹에서는 제공하지 않음")
+            st.html('<div class="wy-desc">자료 제공 기관의 이용 조건(프로젝트 외 사용·외부 공개 금지)에 따라 원본과 집계 수치를 '
+                    '공개 웹에 올리지 않았습니다. 발표에서는 원본이 있는 컴퓨터에서 직접 시연합니다.</div>')
+            section("이 화면에서 보는 것")
+            st.html('<div class="wy-desc">· 위례 4개 동 안 평일 버스·지하철 통행과 시간대 분포<br>'
+                    '· 정류장별 승하차 (지도)<br>· DRT 노선별 트램역행 잠재 수요와 필요 차량 대수</div>')
+            note("공개 웹의 DRT 시뮬레이션·AI 답변은 교통카드 자료 대신 격자 인구 기반 공개 추정 수요를 씁니다.")
         return []
     s, hourly, stops, drt, fleet = sc["summary"], sc["hourly"], sc["stops"], sc["drt"], sc["fleet"]
 
@@ -66,11 +73,11 @@ def run():
     fg = folium.FeatureGroup(name="승하차")
     for x in stops.itertuples():
         if getattr(x, "수단", "버스") == "지하철":
-            folium.RegularPolygonMarker([x.lat, x.lon], number_of_sides=4, radius=6 + min(x.합계, 800) ** 0.5 / 2, color="#333",
-                                        fill=True, fill_color="#555", fill_opacity=0.75, weight=1,
-                                        tooltip=f"지하철 {x.정류장} ({x.동}) · 승차 {x.승차:.0f} · 하차 {x.하차:.0f}").add_to(fg)
+            square_marker(x.lat, x.lon, int(10 + min(x.합계, 800) ** 0.5 / 1.5), "#555", border="#333", opacity=0.8,
+                          tooltip=f"지하철 {x.정류장} ({x.동}) · 승차 {x.승차:.0f} · 하차 {x.하차:.0f}").add_to(fg)
             continue
         folium.CircleMarker([x.lat, x.lon], radius=3 + min(x.합계, 500) ** 0.5 / 2, color=DONG_COLORS.get(x.동, "#777"),
                             fill=True, fill_opacity=0.6, weight=0,
                             tooltip=f"{x.정류장} ({x.동}) · 승차 {x.승차:.0f} · 하차 {x.하차:.0f}").add_to(fg)
+    map_legend([("dot", c, f"{d} 정류장 (크기 = 이용)") for d, c in DONG_COLORS.items()] + [("sq", "#555", "지하철역")])
     return [fg]

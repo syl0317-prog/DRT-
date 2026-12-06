@@ -8,7 +8,7 @@ import streamlit as st
 
 import router
 import webdata as w
-from views.common import DRT_COLORS, DRT_HEX, TRAM, chart, drt_geometry, dist_m, header, legend, metrics, note, scroll_panel, section, table, tram_points
+from views.common import DRT_COLORS, DRT_HEX, map_legend, route_geometry, TRAM, chart, drt_geometry, dist_m, header, legend, metrics, note, scroll_panel, section, table, tram_points
 
 CLICK_TOL_M = 35
 LAYERS = ["DRT 정류장", "버스 정류장", "버스 노선"]
@@ -47,11 +47,26 @@ def layer():
             folium.CircleMarker([r.lat, r.lon], radius=4, color="#1f77b4", weight=1.5, fill=True, fill_color="white",
                                 fill_opacity=1, tooltip=f"버스 정류장 · {r.stop_name}").add_to(fg)
             points.append((r.lat, r.lon, "bus", r.stop_id, r.stop_name))
+    items = []
     if "DRT 정류장" in layers:
+        dests = router.drt_legs().groupby("route_id")["destination_name"].first().to_dict()
+        for rid, c in DRT_HEX.items():   # 노선 경로(도로) + 정류장 작은 원
+            path = route_geometry(rid)
+            if path:
+                folium.PolyLine(path, color="#ffffff", weight=7, opacity=0.85).add_to(fg)
+                folium.PolyLine(path, color=c, weight=4, opacity=0.9, tooltip=f"DRT {rid} → {dests.get(rid, '')}").add_to(fg)
         for r in router.drt_legs().itertuples():
-            folium.Marker([r.latitude, r.longitude], tooltip=f"DRT {r.route_id} · {r.stop_name} → {r.destination_name}",
-                          icon=folium.Icon(color=DRT_COLORS.get(r.route_id, "gray"), icon="bus", prefix="fa")).add_to(fg)
+            folium.CircleMarker([r.latitude, r.longitude], radius=6, color=DRT_HEX.get(r.route_id, "#777"), weight=3, fill=True,
+                                fill_color="white", fill_opacity=1,
+                                tooltip=f"DRT {r.route_id} · {r.stop_name} → {r.destination_name}").add_to(fg)
             points.append((r.latitude, r.longitude, "drt", r.stop_id, r.stop_name))
+        items += [("ln", c, f"DRT {rid} → {dests.get(rid, '')}") for rid, c in DRT_HEX.items()]
+        items.append(("pt", "#555", "DRT 정류장 (노선 색)"))
+    if "버스 정류장" in layers:
+        items.append(("pt", "#1f77b4", "버스 정류장"))
+    if "버스 노선" in layers and st.session_state.get("net_bus"):
+        items.append(("ln", "#1f77b4", "버스 노선 (선택)"))
+    map_legend(items)
     return fg, points
 
 

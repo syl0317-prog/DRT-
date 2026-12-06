@@ -122,6 +122,7 @@ with left:
     else:
         hl = common.highlight_group()
         groups = list(groups or []) + ([hl] if hl is not None else [])
+        groups.append(common.legend_group(st.session_state.pop("_map_legend", [])))   # 모드별 범례 칸
         # 지도 위치: 검색으로 고른 곳 / 경로 비교는 경로 범위 > 모드 기본 위치(통행 수요는 수도권) > 위례 중심
         focus = st.session_state.get("map_focus") if view is network else None
         focus = focus or (st.session_state.get("jr_focus") if view is journey else None)

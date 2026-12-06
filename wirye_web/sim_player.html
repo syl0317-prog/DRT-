@@ -40,6 +40,10 @@
   .veh { display:flex; align-items:center; justify-content:center; height:18px; padding:0 4px; color:#fff; font-size:10.5px;
          font-weight:700; border:1.5px solid #fff; outline:1px solid rgba(0,0,0,.35); white-space:nowrap; font-variant-numeric:tabular-nums; }
   .veh.idle { opacity:.55; }
+  .vw { display:flex; align-items:center; gap:2px; white-space:nowrap; }
+  .vw svg { display:block; filter:drop-shadow(0 0 1px rgba(0,0,0,.45)); }
+  .vw.idle { opacity:.55; }
+  .vw b { font-size:9.5px; font-weight:700; color:#fff; padding:0 3px; line-height:13px; border:1px solid #fff; font-variant-numeric:tabular-nums; }
   .q { color:#fff; font-size:10px; font-weight:700; text-align:center; line-height:16px; }
   .flash { font-size:11px; font-weight:700; padding:1px 6px; color:#fff; white-space:nowrap; border:1px solid #fff; }
   .leaflet-popup-content-wrapper { border-radius:0; } .leaflet-popup-content { margin:8px 10px; font-size:12px; line-height:1.55; min-width:190px; }
@@ -121,10 +125,26 @@ for (const s of D.tramStops) L.circleMarker(s, {radius: 5, color: "#7b2d8e", wei
 // 범례
 $("legend").innerHTML = `<div style="font-weight:700;color:#17334C;border-bottom:1px solid #e3e6ea;margin-bottom:2px">범례</div>` +
   `<div><span class="ln" style="background:#7b2d8e"></span>위례선 트램 (가정 시간표)</div>` +
-  `<div><span class="sw" style="width:11px;height:11px;border-radius:50%;background:#7b2d8e;border:2px solid #fff;outline:1px solid #999"></span>운행 중 트램</div>` +
+  `<div style="display:flex;align-items:center;gap:4px">${tramSvg("#7b2d8e").replace('width="34" height="17"', 'width="24" height="12"')}운행 중 트램</div>` +
   Object.entries(D.routes).map(([rid, r]) => `<div><span class="ln" style="background:${r.color}"></span>DRT ${rid} → ${r.station.name}</div>`).join("") +
-  `<div><span class="sw veh" style="display:inline-flex;background:#555;height:14px;font-size:9px">R0·3</span>DRT 차량 (노선·탑승 인원)</div>` +
+  `<div style="display:flex;align-items:center;gap:4px">${vanSvg("#555").replace('width="30" height="17"', 'width="22" height="12"')}<span class="veh" style="display:inline-flex;background:#555;height:13px;font-size:9px">R0·3</span>DRT 차량 (노선·탑승 인원)</div>` +
   `<div><span class="sw" style="width:14px;height:14px;border-radius:50%;background:#B5453A;opacity:.8"></span>정류장 대기 (원 크기·숫자 = 인원)</div>`;
+
+// 차량 아이콘 (SVG, 색은 노선·트램 색 그대로)
+function vanSvg(color, flip) {
+  return `<svg width="30" height="17" viewBox="0 0 30 17" style="${flip ? "transform:scaleX(-1)" : ""}">` +
+    `<path d="M1.5 13.2V5.2Q1.5 2.2 4.5 2.2H19.2L25 7.4H27.3Q28.5 7.4 28.5 8.6V13.2Z" fill="${color}" stroke="#fff" stroke-width="1.3"/>` +
+    `<path d="M4.4 4.4H9V7.6H4.4ZM10.4 4.4H15V7.6H10.4ZM16.4 4.4H18.6L22.2 7.6H16.4Z" fill="#fff" opacity=".92"/>` +
+    `<circle cx="7.6" cy="13.6" r="2.5" fill="#1c2733" stroke="#fff" stroke-width="1.1"/>` +
+    `<circle cx="22.6" cy="13.6" r="2.5" fill="#1c2733" stroke="#fff" stroke-width="1.1"/></svg>`;
+}
+function tramSvg(color) {
+  return `<svg width="34" height="17" viewBox="0 0 34 17">` +
+    `<path d="M13 3.2L17 0.8L21 3.2" fill="none" stroke="#1c2733" stroke-width="1.1"/>` +
+    `<rect x="1.2" y="3.4" width="31.6" height="10" rx="4" fill="${color}" stroke="#fff" stroke-width="1.3"/>` +
+    `<path d="M4.2 5.6H8.6V9H4.2ZM10.2 5.6H14.6V9H10.2ZM16.2 5.6H20.6V9H16.2ZM22.2 5.6H26.6V9H22.2ZM28 5.6H30.2Q30.4 7.2 30 9H28Z" fill="#fff" opacity=".92"/>` +
+    `<circle cx="8" cy="14.6" r="1.7" fill="#1c2733"/><circle cx="26" cy="14.6" r="1.7" fill="#1c2733"/></svg>`;
+}
 
 // 노선 경로·정류장
 function bsearch(a, x, key) { let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if ((key === undefined ? a[m] : a[m][key]) <= x) lo = m; else hi = m - 1; } return lo; }
@@ -198,7 +218,8 @@ function stopPopup(m) {
 
 // 트램 (가정 시간표, 정거장 사이 선로 따라 보간)
 const tramMk = D.trams.map(tr => {
-  const mk = L.circleMarker(tr.pts[0].slice(1), {radius: 7, color: "#fff", weight: 2, fillColor: "#7b2d8e", fillOpacity: 1});
+  const mk = L.marker(tr.pts[0].slice(1), {zIndexOffset: 800,
+    icon: L.divIcon({className: "", iconSize: [34, 17], iconAnchor: [17, 9], html: tramSvg("#7b2d8e")})});
   const o = {tr, mk};
   mk.bindPopup(() => tramPopup(o), {autoPan: false});
   mk.on("popupopen", () => openPop = {kind: "tram", o});
@@ -251,13 +272,17 @@ function draw() {
   let running = 0;
   for (const o of vehMk) {
     const [pos, load] = kfAt(o.v.kf, t), st = vehState(o, t);
-    o.mk.setLatLng(along(o.r, pos));
+    const ll = along(o.r, pos);
+    o.mk.setLatLng(ll);
     const idle = st.s === "대기", n = st.s === "운행" ? load : 0;
     if (!idle) running++;
-    const key = `${idle}|${n}`;
+    // 진행 방향(서쪽이면 좌우 반전). 아주 작은 움직임은 무시
+    if (o.lastLng !== undefined && Math.abs(ll[1] - o.lastLng) > 2e-6) o.flip = ll[1] < o.lastLng;
+    o.lastLng = ll[1];
+    const key = `${idle}|${n}|${!!o.flip}`;
     if (key !== o.key) {
-      o.mk.setIcon(L.divIcon({className: "", iconSize: null, iconAnchor: [18, 9],
-        html: `<div class="veh${idle ? " idle" : ""}" style="background:${o.r.color}">${o.v.route}·${n}</div>`}));
+      o.mk.setIcon(L.divIcon({className: "", iconSize: null, iconAnchor: [15, 9],
+        html: `<div class="vw${idle ? " idle" : ""}">${vanSvg(o.r.color, o.flip)}<b style="background:${o.r.color}">${o.v.route}·${n}</b></div>`}));
       o.key = key;
     }
   }

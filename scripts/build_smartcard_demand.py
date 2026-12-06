@@ -99,7 +99,7 @@ def main() -> int:
     on.index.names = off.index.names = ["stop_id", "정류장", "lat", "lon", "동", "수단"]
     stops = pd.concat([on, off], axis=1).fillna(0).reset_index()
     stops["합계"] = stops["승차"] + stops["하차"]
-    stops = stops[stops["합계"] * days >= MIN_CELL].round(1).sort_values("합계", ascending=False)
+    stops = stops[stops["합계"] * days >= MIN_CELL].round({"승차": 1, "하차": 1, "합계": 1}).sort_values("합계", ascending=False)
 
     # 3. DRT 잠재 수요
     ds = drt_stops()

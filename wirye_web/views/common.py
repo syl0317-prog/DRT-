@@ -28,8 +28,7 @@ LEGEND_HTML = """
   <div><span class="ln" style="background:#7b2d8e"></span>위례선 트램 본선</div>
   <div><span class="ln" style="background:#c39bd3"></span>위례선 트램 지선</div>
   <div><span class="pt" style="border-color:#7b2d8e"></span>트램 정거장</div>
-  <div><span class="pt" style="border-color:#1f77b4;width:7px;height:7px"></span>버스 정류장</div>
-  __DRT__
+  <div class="wy-legend-items"></div>
   <div><span class="ln" style="background:#555;height:1px"></span>행정동 경계</div>
 </div>
 <style>
@@ -37,6 +36,10 @@ LEGEND_HTML = """
   padding:6px 9px;font:12px/1.65 'Pretendard Variable',Pretendard,'Malgun Gothic',sans-serif;color:#1c2733}
 .wy-legend-title{font-weight:700;color:#17334C;border-bottom:1px solid #e3e6ea;margin-bottom:3px}
 .wy-legend .ln{display:inline-block;width:18px;height:4px;vertical-align:middle;margin-right:6px}
+.wy-legend .dash{display:inline-block;width:18px;height:0;border-top:3px dashed;vertical-align:middle;margin-right:6px}
+.wy-legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle;margin:0 9px 0 3px}
+.wy-legend .sq{display:inline-block;width:10px;height:10px;vertical-align:middle;margin:0 8px 0 2px}
+.wy-legend .grad{display:inline-block;width:18px;height:9px;vertical-align:middle;margin-right:6px}
 .wy-legend .pt{display:inline-block;width:9px;height:9px;border:2px solid;border-radius:50%;background:#fff;vertical-align:middle;margin:0 9px 0 3px}
 .folium-map,#map_div{height:100vh !important}
 .wy-muted{filter:saturate(.18) brightness(1.04) contrast(.92)}
@@ -45,9 +48,52 @@ html,body{margin:0;height:100%}
 """
 
 
-def legend_html() -> str:
-    drt = "".join(f'<div><span class="ln" style="background:{c}"></span>DRT {rid}</div>' for rid, c in DRT_HEX.items())
-    return LEGEND_HTML.replace("__DRT__", drt)
+def legend_html(items=()) -> str:
+    """items: (모양, 색, 이름). 모양 = ln 선 · dash 점선 · pt 흰 원 · dot 색 원 · sq 네모 · grad 그러데이션(색 자리에 CSS gradient)."""
+    html = []
+    for shape, color, label in items:
+        if shape == "pt":
+            st_ = f"border-color:{color};width:7px;height:7px"
+        elif shape == "dash":
+            st_ = f"border-color:{color}"
+        else:
+            st_ = f"background:{color}"
+        html.append(f'<div><span class="{shape}" style="{st_}"></span>{label}</div>')
+    return "".join(html)
+
+
+class _LegendSetter(folium.MacroElement):
+    """지도 범례의 모드별 칸을 바꿈. 바탕 지도는 다시 그리지 않으므로 레이어 스크립트로 내용만 교체."""
+    _template = jinja2.Template("""{% macro script(this, kwargs) %}
+(function(){var el=document.querySelector('.wy-legend-items'); if(el){el.innerHTML={{ this.html|tojson }};}})();
+{% endmacro %}""")
+
+    def __init__(self, html):
+        super().__init__()
+        self._name = "LegendSetter"
+        self.html = html
+
+
+def legend_group(items) -> folium.FeatureGroup:
+    fg = folium.FeatureGroup(name="범례", control=False)
+    _LegendSetter(legend_html(items)).add_to(fg)
+    return fg
+
+
+def square_marker(lat, lon, size, fill, border="#1c2733", tooltip=None, rotate=0, opacity=1.0):
+    """네모 표시 (RegularPolygonMarker 플러그인은 st_folium 에서 원 표시를 깨뜨려서 HTML 아이콘으로 그림)."""
+    html = (f'<div style="width:{size}px;height:{size}px;background:{fill};opacity:{opacity};border:1.5px solid {border};'
+            f'box-sizing:border-box;transform:rotate({rotate}deg)"></div>')
+    return folium.Marker([lat, lon], tooltip=tooltip,
+                         icon=folium.DivIcon(html=html, icon_size=(size, size), icon_anchor=(size / 2, size / 2), class_name="wy-sq"))
+
+
+def map_legend(items):
+    """모드 화면이 지도 범례에 넣을 항목을 정함 (그 모드 지도에 실제로 그린 것만)."""
+    st.session_state["_map_legend"] = list(items)
+
+
+DRT_LEGEND = [("ln", c, f"DRT {rid}") for rid, c in DRT_HEX.items()]
 
 
 def base_map() -> folium.Map:
@@ -67,7 +113,7 @@ def base_map() -> folium.Map:
         for r in w.route_stops(rid).itertuples():
             folium.CircleMarker([r.lat, r.lon], radius=7, color=color, weight=3, fill=True, fill_color="white",
                                 fill_opacity=1, tooltip=f"트램 · {r.stop_name}").add_to(m)
-    m.get_root().html.add_child(folium.Element(legend_html()))
+    m.get_root().html.add_child(folium.Element(LEGEND_HTML))
     # 모드별 레이어(히트맵)는 나중에 붙으므로 플러그인 스크립트를 바탕 지도에 미리 넣어 둠
     # (st_folium 은 header 의 <script src> 를 지우고 지도 자식의 default_js 만 불러오므로 빈 요소에 실어 둠)
     _ScriptPreload().add_to(m)

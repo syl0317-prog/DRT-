@@ -136,7 +136,7 @@ def run():
                                           help="공개 추정 = 정류장 400m 안 인구(트램역 400m 밖) × 하루 2통행 × 이용률 × 위례 출발 시간대 비중. "
                                                "스마트카드 = 노선별 트램역행 잠재 수요 × 전환율 (외부 공유 금지, 원본 있는 컴퓨터에서만)")
             if not has_sc:
-                st.caption("스마트카드: 자료 없음 (이 컴퓨터에 원본이 없어 공개 추정만 사용)")
+                st.caption("교통카드 수요는 이용 조건상 공개 웹에서 제외 (공개 추정 수요 사용)")
             if source == "스마트카드":
                 rate = st.slider("DRT 전환율", 0.1, 0.6, 0.3, 0.05, format="%.2f", key="sim_share")
             else:
@@ -168,11 +168,11 @@ def run():
         rt = res["routes"][["노선", "환승성공률"]].merge(res["routes_sd"][["노선", "환승성공률"]].rename(columns={"환승성공률": "sd"}), on="노선")
         rt["lo"], rt["hi"] = (rt["환승성공률"] - rt["sd"]).clip(0, 1), (rt["환승성공률"] + rt["sd"]).clip(0, 1)
         cs = alt.Scale(domain=list(DRT_HEX), range=list(DRT_HEX.values()))
-        bars = alt.Chart(rt).mark_bar(height=14).encode(
-            y=alt.Y("노선:N", title=None), x=alt.X("환승성공률:Q", title=None, axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
+        bars = alt.Chart(rt).mark_bar().encode(
+            y=alt.Y("노선:N", title=None, sort=list(DRT_HEX)), x=alt.X("환승성공률:Q", title=None, axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
             color=alt.Color("노선:N", scale=cs, legend=None), tooltip=["노선", alt.Tooltip("환승성공률:Q", format=".0%"), alt.Tooltip("sd:Q", format=".0%")])
-        err = alt.Chart(rt).mark_rule(color="#1c2733").encode(y="노선:N", x="lo:Q", x2="hi:Q")
-        chart(alt.layer(bars, err), height=110)
+        err = alt.Chart(rt).mark_rule(color="#1c2733").encode(y=alt.Y("노선:N", sort=list(DRT_HEX)), x="lo:Q", x2="hi:Q")
+        chart(alt.layer(bars, err), height=150)
 
         # 30회 반복 분포 (반복마다 결과가 얼마나 흔들리는지)
         section("30회 반복 분포", "반복마다 결과가 흔들리는 정도")

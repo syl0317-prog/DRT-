@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 import webdata as w
-from views.common import chart, header, metrics, note, scroll_panel, section
+from views.common import map_legend, chart, header, metrics, note, scroll_panel, section
 
 
 def run():
@@ -19,10 +19,19 @@ def run():
 
     with scroll_panel():
         header("통행 수요", "수도권 생활이동 O-D 중 위례 3개 동 출발·도착 통행. 집계 기간을 몰라 건수 대신 비중만 표시합니다.")
+        internal = s["share_internal_of_outbound"]
+        st.html(f'<div style="border-left:4px solid #17334C;background:#f3f5f8;padding:8px 11px;margin:2px 0 6px">'
+                f'<div style="font-size:12px;color:#5b6672">위례에서 출발한 통행 중 위례 안에서 끝나는 비중</div>'
+                f'<div style="font:700 26px/1.2 Pretendard,sans-serif;color:#17334C">{internal:.0%}</div>'
+                f'<div style="font-size:12px;color:#1c2733">위례 안 짧은 이동이 많다 = 단지↔트램역을 잇는 DRT 의 몫이 있다는 근거</div></div>')
+        section("이 화면이 필요한 이유")
+        st.markdown("\n".join([
+            "- **시뮬레이션 수요의 시간대 배분**: DRT 시뮬레이션의 시간대별 승객 수 = 인구 × 통행 × 이 화면의 ‘위례에서 출발’ 시간대 비중",
+            "- **방향**: 위례 출발 통행 = 단지 → DRT → 트램역 환승 방향 (시뮬레이션이 보는 방향)",
+            "- **첨두 시간대 근거**: 07–09시·17–19시를 분석 시간대로 잡은 이유"]))
         section("첨두 비중")
         metrics([("출근 07~09시 출발", f"{s['peak_share_outbound']['am_07_09']:.1%}"),
-                 ("퇴근 17~19시 도착", f"{s['peak_share_inbound']['pm_17_19']:.1%}"),
-                 ("위례 안 이동", f"{s['share_internal_of_outbound']:.1%}", "위례 출발 중")], per_row=3)
+                 ("퇴근 17~19시 도착", f"{s['peak_share_inbound']['pm_17_19']:.1%}")], per_row=2)
 
         section("시간대별 비중")
         h = od["hourly"].melt("출발시간대", var_name="구분", value_name="비중")
@@ -63,6 +72,7 @@ def run():
                           html=f'<div style="font:600 11px Pretendard,sans-serif;color:#17334C;white-space:nowrap;'
                                f'background:rgba(255,255,255,.85);padding:0 3px;display:inline-block">'
                                f'{x.목적지.split()[-1]} {x.비중:.1%}</div>')).add_to(fg)
+    map_legend([("ln", "#17334C", "위례 → 목적지 (굵기 = 비중)"), ("sq", "rgba(51,126,175,.55)", "위례 동별 출발 비중 (진할수록 큼)")])
     return [fg]
 
 

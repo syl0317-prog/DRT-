@@ -6,7 +6,7 @@ import streamlit as st
 
 import router
 import webdata as w
-from views.common import DRT_COLORS, DRT_HEX, chart, header, legend, note, route_geometry, scroll_panel, section, table
+from views.common import DRT_COLORS, DRT_HEX, map_legend, chart, header, legend, note, route_geometry, scroll_panel, section, table
 
 
 SPEED_BINS = [(15, "#B5453A", "15 km/h 미만"), (20, "#E08A3C", "15~20"), (25, "#E3C44A", "20~25"), (10**9, "#4F9A5E", "25 km/h 이상")]
@@ -96,7 +96,8 @@ def run():
                                 f"{row['k_보통날'] if day == '보통 날' else row['k_느린날']:.2f})").add_to(fg)
     drt = router.drt_legs()
     for x in drt[drt["route_id"].isin(show)].itertuples():
-        folium.Marker([x.latitude, x.longitude], tooltip=f"DRT {x.route_id} · {x.stop_name} → {x.destination_name} "
-                                                         f"(모형 차내 {x.ride_min:.1f}분)",
-                      icon=folium.Icon(color=DRT_COLORS.get(x.route_id, "gray"), icon="bus", prefix="fa")).add_to(fg)
+        folium.CircleMarker([x.latitude, x.longitude], radius=6, color="#1c2733", weight=2.5, fill=True, fill_color="white",
+                            fill_opacity=1, tooltip=f"DRT {x.route_id} · {x.stop_name} → {x.destination_name} "
+                                                    f"(모형 차내 {x.ride_min:.1f}분)").add_to(fg)
+    map_legend([("ln", c, f"DRT 평균 {t}") for _, c, t in SPEED_BINS] + [("pt", "#1c2733", "DRT 정류장")])
     return [fg]
