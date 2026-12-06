@@ -33,7 +33,7 @@ iframe[title="streamlit_folium.st_folium"]{height:calc(100vh - var(--wy-top)) !i
 .st-key-right_col{background:#fff;border:1px solid #D3D8DE;padding:6px 10px 6px 10px;height:calc(100vh - var(--wy-top)) !important;
   flex:0 0 auto !important;overflow:hidden}
 .st-key-right_col > div:has(> .st-key-side_panel),.st-key-side_panel{flex:1 1 0 !important;min-height:0 !important;height:auto !important}
-div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:calc(100vh - var(--wy-top) - 205px) !important}
+div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:calc(100vh - var(--wy-top) - 310px) !important}
 /* 카드·그림자 제거, 각진 지표 */
 [data-testid="stMetric"]{background:#F5F6F8;padding:5px 8px !important;border-radius:0 !important;box-shadow:none !important}
 [data-testid="stMetricLabel"] p{font-size:11.5px;color:#5b6773}
