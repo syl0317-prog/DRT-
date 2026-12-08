@@ -18,18 +18,13 @@ def run():
     share = s["share_outbound_by_origin_dong"]
 
     with scroll_panel():
-        header("통행 수요", "수도권 생활이동 출발지–도착지(O-D) 자료 중 위례 3개 동에서 출발하거나 도착하는 통행. "
-               "집계 기간을 알 수 없어 건수 대신 비중만 표시합니다.")
+        header("생활이동 수요", "수도권 생활이동 출발지–도착지(O-D) 중 위례 3개 동 출발·도착 통행 · 집계 기간 미상이라 비중만 표시")
         internal = s["share_internal_of_outbound"]
         st.html(f'<div style="border-left:4px solid #17334C;background:#f3f5f8;padding:8px 11px;margin:2px 0 6px">'
                 f'<div style="font-size:12px;color:#5b6672">위례에서 출발한 통행 중 위례 안에서 끝나는 비중</div>'
                 f'<div style="font:700 26px/1.2 Pretendard,sans-serif;color:#17334C">{internal:.0%}</div>'
-                f'<div style="font-size:12px;color:#1c2733">위례 안 짧은 이동이 많다 = 단지↔트램역을 잇는 DRT 의 몫이 있다는 근거</div></div>')
-        section("이 화면이 필요한 이유")
-        st.markdown("\n".join([
-            "- **시뮬레이션 수요의 시간대 배분**: DRT 시뮬레이션의 시간대별 승객 수 = 인구 × 통행 × 이 화면의 ‘위례에서 출발’ 시간대 비중",
-            "- **방향**: 위례 출발 통행 = 단지 → DRT → 트램역 환승 방향 (시뮬레이션이 보는 방향)",
-            "- **출퇴근 시간대 근거**: 07–09시·17–19시를 분석 시간대로 잡은 이유"]))
+                f'<div style="font-size:12px;color:#1c2733">위례 안 단거리 이동 비중 → 단지↔트램역 DRT 수요 근거</div></div>')
+        note("시뮬레이션 수요의 시간대 배분에 '위례에서 출발' 비중 사용")
         section("출퇴근 시간대 비중")
         metrics([("출근 07~09시 출발", f"{s['peak_share_outbound']['am_07_09']:.1%}"),
                  ("퇴근 17~19시 도착", f"{s['peak_share_inbound']['pm_17_19']:.1%}")], per_row=2)
@@ -48,8 +43,7 @@ def run():
         chart(alt.Chart(t).mark_bar(color="#337EAF").encode(
             x=alt.X("비중:Q", axis=alt.Axis(format="%"), title=None),
             y=alt.Y("목적지:N", sort="-x", title=None, axis=alt.Axis(labelLimit=150))), height=230)
-        note("지도: 선 굵기 = 위례 출발 통행 중 비중(%)이며 통행량이 아닙니다(집계 기간 미확인). 위례 3개 동 안 이동은 행정동 색으로 표시. "
-             "목적지 위치는 행정동 경계의 대표점.")
+        note("선 굵기 = 위례 출발 통행 중 비중(통행량 아님), 목적지 위치는 행정동 대표점")
 
     fg = folium.FeatureGroup(name="출발 비중")
     top = max(share.values())

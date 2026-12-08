@@ -40,7 +40,7 @@ div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:c
 [data-testid="stMetricValue"]{font-size:20px;color:#17334C;font-weight:700}
 [data-testid="stExpander"] details{border-radius:0}
 /* 자료 성격 라벨 */
-.wy-kinds{display:flex;flex-wrap:wrap;gap:3px 8px;align-items:center;margin:0 0 2px 0;font-size:11.5px}
+.wy-kinds{font-size:11px;color:#7f8a96;margin:0 0 2px 0;line-height:1.4}
 .wy-kind{border:1px solid;padding:0 5px;font-weight:700;font-size:10.5px;line-height:16px}
 .wy-kind-text{color:#5b6773;margin-left:-4px}
 /* 패널 공통 규격 */
@@ -66,11 +66,11 @@ div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:c
 
 # 위쪽 탭 5개. 목적이 비슷한 화면은 한 탭에 묶고, 탭 안에서 오른쪽 패널 맨 위 버튼으로 고름 (첫 화면 = 맨 앞)
 MODES = {
-    ":material/play_circle: DRT 시뮬레이션": {"DRT 시뮬레이션": simulation},
-    ":material/map: 교통망·접근성": {"교통망": network, "트램 접근성": access},
-    ":material/route: 통행시간": {"경로 비교": journey, "도로 속도": speed},
-    ":material/groups: 수요": {"생활이동 수요": demand, "교통카드 이용": smartcard},
-    ":material/smart_toy: AI 에이전트": {"AI 에이전트": None},
+    "DRT 시뮬레이션": {"DRT 시뮬레이션": simulation},
+    "교통망·접근성": {"교통망": network, "트램 접근성": access},
+    "통행시간": {"경로 비교": journey, "도로 속도": speed},
+    "수요": {"생활이동 수요": demand, "교통카드 이용": smartcard},
+    "AI 에이전트": {"AI 에이전트": None},
 }
 NET_MODE = next((m, f"sub_{i}", sub) for i, (m, subs) in enumerate(MODES.items()) for sub, v in subs.items() if v is network)
 # 모드별 자료 성격: 관측(실측·공공 통계) / 분석(관측 자료로 계산) / 추정(모형·시뮬레이션) / 가정
@@ -82,11 +82,11 @@ KINDS = {
     demand: [("관측", "수도권 생활이동 O-D")],
     smartcard: [("관측", "교통카드 이용내역 (TCD, 집계값)"), ("분석", "잠재 수요·필요 차량")],
     simulation: [("추정", "시뮬레이션 30회"), ("관측", "도로 혼잡계수"), ("가정", "이용률·트램 시간표")],
-    None: [("분석", "답변은 분석 결과를 도구로 조회")],
+    None: [("분석", "웹 분석 결과")],
 }
 
 with st.container(horizontal=True, vertical_alignment="center", key="topbar", gap="medium"):
-    st.html('<div class="wy-brand">위례 트램·DRT 교통망 운영 분석<small>Wirye Tram–DRT Network Analysis</small></div>')
+    st.html('<div class="wy-brand">위례 트램·DRT 운영 분석</div>')
     if st.session_state.get("mode") not in MODES:      # 첫 접속 또는 예전 탭 이름이 남은 세션
         st.session_state["mode"] = next(iter(MODES))
     mode = st.segmented_control("보기", list(MODES), key="mode", label_visibility="collapsed") or next(iter(MODES))

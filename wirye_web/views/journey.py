@@ -67,7 +67,7 @@ def run():
     fg = folium.FeatureGroup(name="경로")
 
     with scroll_panel():
-        header("경로 비교 (RQ2)", "같은 출발 시각에서 도보를 포함한 세 교통망의 최단 통행시간을 비교합니다.")
+        header("경로 비교 (RQ2)", "같은 출발 시각 기준 현행·트램 추가·트램+DRT 최단 통행시간 (도보 포함)")
         section("비교 조건")
         with st.form("jr_form", border=False):
             o_label = st.selectbox("출발지", ori["label"], index=int((ori["label"] == "단지 · 위례센트럴자이").idxmax()),
@@ -79,7 +79,7 @@ def run():
             buffer = c2.number_input("DRT 환승 여유(분)", 1.0, 8.0, 3.0, 0.5, key="jr_buffer")
             speed = st.segmented_control("DRT 도로 속도", list(r.SPEED_SCENARIOS), default="보통 날 (중앙값)", key="jr_speed",
                                          format_func=r.speed_label, help=r.SPEED_NOTE)
-            st.form_submit_button("경로 비교", type="primary", icon=":material/route:", width="stretch")
+            st.form_submit_button("경로 비교", type="primary", width="stretch")
         speed = speed or "모형 그대로"
         o = ori[ori["label"] == o_label].iloc[0]
         d = dst[dst["label"] == d_label].iloc[0]
@@ -88,7 +88,7 @@ def run():
         with st.spinner("경로를 찾는 중…"):
             stages, drt = r.compare_stages((o.lat, o.lon), (d.lat, d.lon), t0, buffer, speed)
         if not any(stages):
-            st.warning("출발지나 목적지 주변 800m 안에 정류장이 없어 경로를 찾지 못했습니다.")
+            st.warning("출발지·목적지 800m 안 정류장 없음")
         else:
             section("통행시간", f"{o_label.split(' · ')[-1]} → {d_label.split(' · ')[-1]} · {w.hhmm(t0)} 출발")
             for col, j, title in zip(st.columns(3), stages, r.STAGES):
@@ -122,9 +122,9 @@ def run():
                     y=alt.Y("경로:N", sort=list(r.STAGES)), x="중앙:Q", text=alt.Text("분:Q", format=".1f"))
                 chart(alt.layer(bars, text), height=170)
             if drt is None:
-                st.caption("이 조건에서 이용 가능한 DRT 경로가 없습니다.")
+                st.caption("이 조건에서 DRT 경로 없음")
             elif stages[2] is not drt:
-                st.caption(f"DRT 이용 경로 {drt.total_s / 60:.1f}분 · 트램 추가 단계의 경로가 최단입니다.")
+                st.caption(f"DRT 이용 경로 {drt.total_s / 60:.1f}분 (트램 추가 경로가 더 빠름)")
             for j, title in zip(stages, r.STAGES):
                 if j is not None:
                     with st.expander(f"{title} 일정"):
@@ -134,12 +134,11 @@ def run():
                                  key="jr_show_stages", label_visibility="collapsed")
             legend([(MODE_COLOR["walk"], "걷기"), (MODE_COLOR["bus"], "버스"), (MODE_COLOR["rail"], "지하철"),
                     (MODE_COLOR["tram"], "트램"), (DRT_HEX.get("R01", "#B5453A"), "DRT (노선 색)")], shape="ln")
-            note("버스·지하철·트램은 실제로 거치는 정류장 순서, DRT 는 운영 노선 도로 선형으로 그립니다. "
-                 "소요시간은 GTFS 시간표와 KTDB 속도로 계산한 모형 추정값입니다.")
+            note("소요시간은 GTFS 시간표·KTDB 속도 기반 추정")
 
         section("전체 출발지 비교", "출근·퇴근별 10분 간격 12개 시각")
         window = st.segmented_control("출발 시각", list(WINDOWS), default=list(WINDOWS)[0], key="jr_window")
-        if st.button("전체 출발지 계산 (약 1분)", icon=":material/table_chart:", key="jr_batch"):
+        if st.button("전체 출발지 계산 (약 1분)", key="jr_batch"):
             st.session_state["jr_batch_args"] = (d_label, float(d.lat), float(d.lon),
                                                  WINDOWS.get(window) or next(iter(WINDOWS.values())), float(buffer), speed)
         args = st.session_state.get("jr_batch_args")

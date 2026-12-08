@@ -144,11 +144,11 @@ def run():
         sources.append("교통카드")
 
     with scroll_panel():
-        header("DRT 시뮬레이션", "같은 조건으로 30번 돌린 평균 · 지도는 그중 첫 번째 운행을 재생")
+        header("DRT 시뮬레이션", "운영 조건별 30회 반복 평균 · 지도는 1회차 재생")
         settings_tab, results_tab = st.tabs(["운영 조건", "실행 결과"])
         with settings_tab:
             source = st.segmented_control("수요 자료", sources, default=sources[0], key="sim_source",
-                                          help="공개 추정 = 격자 인구 × 통행률 × 이용률 · 교통카드 = 실제 승하차 집계 × 전환율") or sources[0]
+) or sources[0]
             with st.form("sim_form", border=False):
                 window = st.segmented_control("시간대", list(WINDOWS), default=next(iter(WINDOWS)), key="sim_window")
                 c1, c2 = st.columns(2)
@@ -157,23 +157,22 @@ def run():
                                            help="DRT 가 실제로 달리는 날의 도로 속도")
                 plan = c2.segmented_control("시간표 작성 시 가정", days, default=days[0], key="sim_plan", format_func=router.speed_short,
                                             help="DRT 출발 시각을 정할 때 가정한 도로 속도. 혼잡으로 가정하면 일찍 출발해 덜 늦지만 운행 수가 줄어듦")
-                st.caption("시간표는 '가정' 속도로 DRT 출발 시각을 정하고, 실제로는 '당일' 속도로 달립니다. 당일이 더 막히면 트램역에 늦게 닿습니다. "
-                           "평소 = 시간대별 도로 속도 중앙값(KTDB 2024) · 혼잡 = 가장 느린 15% 수준(VIEW-T)")
-                vehicles = {rid: col.number_input(rid, 1, 3, 2, key=f"sim_{rid}", help="배정 차량 대수 (기본 2대)")
+                st.caption("출발 시각은 '가정' 속도로 산정, 실제 운행은 '당일' 속도. 당일이 더 막히면 트램역 도착 지연. "
+                           "평소 = KTDB 2024 시간대 중앙값, 혼잡 = 하위 15%(VIEW-T)")
+                vehicles = {rid: col.number_input(f"{rid} 차량", 1, 3, 2, key=f"sim_{rid}")
                             for rid, col in zip(operations.ROUTES, st.columns(4))}
                 c1, c2 = st.columns(2)
                 buffer = c1.slider("환승 여유(분)", 1.0, 10.0, 3.0, 0.5, key="sim_buffer")
                 variation = c2.selectbox("운행 변동", list(VARIATION), index=1, key="sim_var")
                 arrival = st.segmented_control(
                     "승객 도착", list(ARRIVAL), default="무작위 도착", key="sim_arrival",
-                    help="무작위 = 시간표를 안 보고 아무 때나 옴 (대기 = 배차간격의 절반 안팎, 보수적). "
-                         "시간표 확인 = 앱·시간표를 보고 계획 정차 1~3분 전에 나옴 (차가 늦으면 더 기다림)") or "무작위 도착"
+                    help="무작위: 시간표 없이 아무 때나 도착(보수적) / 시간표 확인: 계획 정차 1~3분 전 도착") or "무작위 도착"
                 if source == "교통카드":
                     rate = st.slider("DRT 전환율", 0.1, 0.6, 0.3, 0.05, key="sim_share",
-                                     help="트램역으로 가는 버스·지하철 통행 중 DRT 로 옮겨 탈 비율")
+                                     help="트램역행 버스·지하철 통행 중 DRT 전환 비율")
                 else:
                     rate = st.slider("DRT 이용률", 0.001, 0.010, 0.004, 0.001, format="%.3f", key="sim_rate",
-                                     help="정류장 이용권 인구의 통행 중 DRT 를 타는 비율 (0.004 = 0.4%)")
+                                     help="정류장 이용권 인구 통행 중 DRT 이용 비율 (0.004 = 0.4%)")
                 c1, c2 = st.columns(2)
                 goal = c1.number_input("목표 환승 성공률 (%)", 0, 100, 90) / 100
                 wait = c2.number_input("평균 대기 상한(분)", 0.5, 120.0, 10.0, 0.5)
@@ -204,7 +203,7 @@ def run():
                          f"여유 {buffer:g}분 · {fleet_label(vehicles)} · ±{args[8]:.0%} · {arrival}")
                 hist[label] = {"조건": label, **{k: res["mean"][k] for k in ("환승성공률", "평균대기_분", "미수송")}}
                 if execute or find:
-                    st.success("계산 완료 · 실행 결과 탭에서 확인하세요.")
+                    st.success("계산 완료 (실행 결과 탭)")
 
         args, res, goal, wait, search = st.session_state.sim_active
         with results_tab:
@@ -220,12 +219,12 @@ def render_results(args, res, goal, wait, search):
                f"시간표 보고 오는 승객 {args[9] if len(args) > 9 else 0:.0%}")
     st.caption(f"판정 기준 · 환승 {goal:.0%} 이상 · 평균 대기 {wait:g}분 이하")
     if args[8] <= 0.10:
-        note("운행 변동 ±10%는 이상적 조건의 상한 추정입니다.")
+        note("운행 변동 ±10%는 이상적 조건(상한)")
     c1, c2 = st.columns(2)
-    c1.metric("트램 환승 성공", fmt(m["환승성공률"], ".0%"), help=f"반복 간 표준편차 ±{sd['환승성공률']:.0%}")
-    c2.metric("정류장 평균 대기", fmt(m["평균대기_분"], ".1f", "분"), help=f"반복 간 표준편차 ±{sd['평균대기_분']:.1f}분")
+    c1.metric("트램 환승 성공", fmt(m["환승성공률"], ".0%"), delta=f"±{sd['환승성공률']:.0%}", delta_color="off")
+    c2.metric("정류장 평균 대기", fmt(m["평균대기_분"], ".1f", "분"), delta=f"±{sd['평균대기_분']:.1f}분", delta_color="off")
     c1, c2 = st.columns(2)
-    c1.metric("못 탄 승객", f"{m['미수송']:.1f}명", help=f"자리가 없거나 차가 안 와서 못 탄 승객 · 1번 평균 수요 {m['승객']:.1f}명")
+    c1.metric("못 탄 승객", f"{m['미수송']:.1f}명", delta=f"수요 {m['승객']:.1f}명 중", delta_color="off")
     c2.metric("트램 놓친 운행", f"{m['트램놓친_운행']:.1f}/{m['운행']:.1f}회")
     note(f"정류장에서 트램 출발까지 {fmt(m['트램까지_분'], '.1f', '분')} · 차 1대 평균 탑승 {m['평균재차']:.1f}명 / 정원 {args[5]}명")
 
@@ -248,7 +247,7 @@ def render_results(args, res, goal, wait, search):
         chart(alt.hconcat(success, wait_chart))
     with st.expander("실행 이력"):
         hist = st.session_state.sim_runs
-        st.caption("수요 자료·이용률·시간대가 같은 실행끼리 비교하세요.")
+        st.caption("수요 자료·이용률·시간대가 같은 실행끼리 비교")
         if st.button("이력 지우기", key="sim_clear"):
             hist.clear()
             st.rerun()
@@ -268,12 +267,12 @@ def render_results(args, res, goal, wait, search):
         ev.insert(0, "시각", ev["초"].map(lambda x: f"{int(x) // 3600:02d}:{int(x) % 3600 // 60:02d}:{int(x) % 60:02d}"))
         with st.container(horizontal=True, gap="small"):
             st.download_button("30회 반복", res["per_rep"].reset_index(names="회차").to_csv(index=False).encode("utf-8-sig"),
-                               f"DRT시뮬_30회_{tag}.csv", "text/csv", icon=":material/download:", key="dl_reps")
+                               f"DRT시뮬_30회_{tag}.csv", "text/csv", key="dl_reps")
             st.download_button("노선별 통계", rt_out.to_csv(index=False).encode("utf-8-sig"),
-                               f"DRT시뮬_노선별_{tag}.csv", "text/csv", icon=":material/download:", key="dl_routes")
+                               f"DRT시뮬_노선별_{tag}.csv", "text/csv", key="dl_routes")
             st.download_button("1회 재생 이벤트", ev.drop(columns=["초"]).to_csv(index=False).encode("utf-8-sig"),
-                               f"DRT시뮬_1회재생_{tag}.csv", "text/csv", icon=":material/download:", key="dl_events")
-    with st.expander("가정", icon=":material/rule:"):
+                               f"DRT시뮬_1회재생_{tag}.csv", "text/csv", key="dl_events")
+    with st.expander("가정"):
         st.markdown(
             "- 운행: 환승역 트램 출발 - 여유 - 계획 차내시간에 첫 정류장 출발. 차량이 돌아와 있을 때만 그 트램에 맞춘 운행을 넣음\n"
             "- 차내시간(차에 타고 있는 시간) = 도로 경로 모형(OSRM) 주행시간 × 노선별 시간대 혼잡계수"
@@ -293,11 +292,11 @@ def render_search(search):
     section("운영 대안 비교", f"{search['evaluated']}개 조건 · 같은 수요와 난수 · 조건마다 {REPS}번")
     base, best = search["baseline"], search["best"]
     if best["meets_target"]:
-        st.success("목표 충족 · 총 차량 대수를 우선해 추천했습니다.")
+        st.success("목표 충족 · 차량 대수 적은 조건 추천")
     elif best["success"] is None:
-        st.warning("탑승 표본이 없어 목표 충족 여부를 평가할 수 없습니다.")
+        st.warning("탑승 표본 없음 · 평가 불가")
     else:
-        st.warning("탐색 범위에서 두 목표를 모두 충족한 조건이 없습니다. 가장 근접한 조건을 표시합니다.")
+        st.warning("두 목표를 모두 충족하는 조건 없음 · 가장 근접한 조건 표시")
     rows = [base] + [row for row in search["rows"] if row is not base]
     comparison = pd.DataFrame([{
         "구분": "현재" if row is base else (

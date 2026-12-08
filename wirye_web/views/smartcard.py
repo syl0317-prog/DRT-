@@ -17,7 +17,7 @@ def run():
     except w.MissingData:
         with scroll_panel():
             # 공개 웹: 이용 조건상 원본·집계·수치를 올릴 수 없어 분석 내용만 안내 (개발용 경로·명령은 보이지 않게)
-            header("교통카드 이용", "교통카드(TCD) 승하차 기록으로 위례 안 버스·지하철 통행과 DRT 잠재 수요를 분석한 화면입니다.")
+            header("교통카드 이용", "교통카드(TCD) 승하차 기록으로 위례 안 버스·지하철 통행과 DRT 잠재 수요를 분석")
             section("공개 웹에서는 제공하지 않음")
             st.html('<div class="wy-desc">자료 제공 기관의 이용 조건(프로젝트 외 사용·외부 공개 금지)에 따라 원본과 집계 수치를 '
                     '공개 웹에 올리지 않았습니다. 발표에서는 원본이 있는 컴퓨터에서 직접 시연합니다.</div>')
@@ -64,7 +64,7 @@ def run():
               fmt={"출퇴근 1시간 잠재": ".0f", "DRT 수요/시": ".1f", "왕복(분)": ".1f", "1대 수송/시": ".0f"})
 
         if has_subway and s.get("subway_od_per_weekday"):
-            with st.expander("위례 안 지하철 역간 이동 (평일 하루)", icon=":material/subway:"):
+            with st.expander("위례 안 지하철 역간 이동 (평일 하루)"):
                 od = sorted(((k, v) for k, v in s["subway_od_per_weekday"].items() if k.split("→")[0] != k.split("→")[1]),
                             key=lambda kv: -kv[1])
                 table(pd.DataFrame([dict(구간=k, 통행=v) for k, v in od]), fmt={"통행": ".0f"})

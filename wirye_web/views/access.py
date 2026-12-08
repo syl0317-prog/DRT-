@@ -20,13 +20,13 @@ def run():
     s, grid, apts = acc["summary"], acc["grid"], acc["apartments"]
 
     with scroll_panel():
-        header("트램 접근성 (RQ1)", "OpenStreetMap 보행망으로 계산한 실제 걷는 거리. 2024 100m 격자 인구 가중, 보행 1.2 m/s.")
+        header("트램 접근성 (RQ1)", "트램역까지 실제 걷는 거리 · OpenStreetMap 보행망, 100m 격자 인구(2024) 가중, 보행 1.2m/s")
         view = st.segmented_control("지도 표시", ["취약지역 히트맵", "격자별 거리"], default="취약지역 히트맵", key="acc_view") or "취약지역 히트맵"
         if view == "취약지역 히트맵":
             limit = st.segmented_control("트램역까지 걷는 거리 기준", ["700m 넘음", "1km 넘음"], default="700m 넘음", key="acc_limit") or "700m 넘음"
             target = "트램역"
             legend([("#FDE7A9", "낮음"), ("#F08A4B", ""), ("#B5453A", "기준 밖 인구 많음")], shape="sq")
-            note("히트맵 = 트램역까지 걷는 거리가 기준을 넘는 100m 격자의 인구(가중치). DRT 가 필요한 곳을 보는 용도입니다.")
+            note("색이 진할수록 기준 거리 밖 인구가 많음 (DRT 투입 후보)")
         else:
             target = st.segmented_control("가장 가까운", ["트램역", "버스정류장", "DRT정류장"], default="트램역",
                                           key="acc_target") or "트램역"
@@ -58,7 +58,7 @@ def run():
                          "트램역_가장가까운": "가까운 트램역",
                          "트램역_보행m": st.column_config.NumberColumn("트램역(m)", format="%d"),
                          "DRT정류장_보행m": st.column_config.NumberColumn("DRT(m)", format="%d")})
-        note("단지 좌표 15곳은 OpenStreetMap 매칭값으로 현장 검증 필요.")
+        note("단지 15곳 좌표는 OpenStreetMap 매칭값(현장 확인 필요)")
 
     col = f"{target}_보행m"
     fg = folium.FeatureGroup(name="접근성")

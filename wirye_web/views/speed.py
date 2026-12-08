@@ -23,8 +23,7 @@ def run():
     routes = sorted(f["route_id"].unique())
 
     with scroll_panel():
-        header("도로 속도 · 환승 여유 (RQ3)", "DRT 노선을 실제 도로 속도에 맞춰 계산한 차내시간(차에 타고 있는 시간). "
-               "혼잡계수 = 혼잡을 반영하지 않은 도로 경로 모형 대비 몇 배 걸리는지.")
+        header("도로 속도 · 환승 여유 (RQ3)", "노선별 시간대 차내시간(실제 도로 속도 반영) · 혼잡계수 = 혼잡 미반영 대비 배수")
         pick = st.segmented_control("노선", ["전체"] + routes, default="전체", key="sp_route") or "전체"
         show = routes if pick == "전체" else [pick]
         section("시간대별 도로 혼잡 지도", "분석 기준 시간대 · 실시간 아님")

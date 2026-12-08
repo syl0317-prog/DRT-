@@ -143,14 +143,10 @@ KIND_STYLE = {"관측": ("#17334C", "#fff"), "추정": ("#fff", "#B5453A"), "가
 
 
 def kind_badges(kinds: list[tuple[str, str]]) -> str:
-    """자료 성격 표시: [("관측", "KTDB 속도"), ("추정", "시뮬레이션")] → 작은 라벨 HTML."""
-    out = []
-    for k, text in kinds:
-        bg, fg = KIND_STYLE.get(k, ("#fff", "#555"))
-        border = fg if bg == "#fff" else bg
-        out.append(f'<span class="wy-kind" style="background:{bg};color:{fg if bg == "#fff" else "#fff"};border-color:{border}">{k}</span>'
-                   f'<span class="wy-kind-text">{text}</span>')
-    return '<div class="wy-kinds">' + "".join(out) + "</div>"
+    """화면 맨 위 한 줄 자료 표기: [("관측", "KTDB 속도"), ("가정", "트램 시간표")] → '자료: KTDB 속도, 트램 시간표(가정)'.
+    가정·추정만 괄호로 밝히고 나머지는 이름만 씀."""
+    items = [text + (f"({k})" if k in ("가정", "추정") else "") for k, text in kinds]
+    return '<div class="wy-kinds">자료: ' + ", ".join(items) + "</div>"
 
 
 # ── 패널 공통 규격 ─────────────────────────────────────────────

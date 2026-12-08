@@ -74,7 +74,7 @@ def _bus_routes():
 
 def controls():
     st.session_state.setdefault("net_layers", LAYERS[:2])
-    with st.popover("지도 설정", icon=":material/layers:"):
+    with st.popover("지도 설정"):
         st.toggle("좌표 확인 모드", key="net_coordinate_mode", on_change=_reset_coordinate_click)
         st.pills("레이어", LAYERS, selection_mode="multi", key="net_layers")
         bus = _bus_routes()
@@ -169,10 +169,9 @@ def _key_results(rq2_version, speed_version) -> dict:
 def _overview():
     rs = w.route_summary()
     drt = router.drt_legs()
-    header("위례선 트램 + DRT 연계 분석",
-           "트램역까지 걷기 먼 곳에 DRT를 붙이면 통행시간과 환승이 어떻게 달라지는지 분석합니다. 위쪽 버튼으로 주제를 바꾸면 지도와 이 패널이 함께 바뀝니다.")
+    header("위례선 트램 + DRT 연계 운영", "트램역 원거리 지역 DRT 연계 시 통행시간·환승 검토")
     k = key_results()
-    section("핵심 결과", "결과 파일에서 계산")
+    section("핵심 결과")
     rows = []
     if "rq1" in k:
         rows.append(("RQ1", f"트램 사각지대 · 하남 위례동 주민 <em>{k['rq1'][0]:.1%}</em>가 트램역 1km 밖 (위례 전체 {k['rq1'][1]:.1%}가 700m 밖)"))
@@ -189,7 +188,7 @@ def _overview():
     section("DRT 노선")
     dests = drt.groupby("route_id")["destination_name"].first()
     legend([(c, f"{rid} → {dests.get(rid, '')}") for rid, c in DRT_HEX.items()], shape="ln")
-    note("지도에서 트램역 · DRT 정류장 · 버스 정류장을 누르면 시간표와 연결 정보가 이 패널에 나옵니다.")
+    note("지도에서 정류장 선택 시 시간표·연결 정보 표시")
 
 
 def _clear_selection():
@@ -209,7 +208,7 @@ def _tram(stop_id, name, t0):
     section("이후 60분 출발", f"기준 {w.hhmm(t0)}")
     nxt = _upcoming(dep, t0)
     if nxt.empty:
-        st.caption("이후 60분 안에 출발하는 트램이 없습니다.")
+        st.caption("60분 안 출발 없음")
     else:
         table(pd.DataFrame([dict(방면=f"{h} 방면", 출발="  ".join(g["출발"].head(6))) for h, g in nxt.groupby("행선지")]))
     feeders = router.drt_legs().query("tram_stop == @stop_id")
@@ -230,7 +229,7 @@ def _drt(stop_id, t0):
     section("도로 상황별 차내시간", f"기준 {w.hhmm(t0)}")
     table(pd.DataFrame([dict(도로상황=router.speed_label(k), 차내시간=f"{v:.1f}분") for k, v in rides.items()]))
     road = st.segmented_control("도로 상황", list(rides), default="보통 날 (중앙값)", key="net_drt_road",
-                                format_func=router.speed_label, help=router.SPEED_NOTE) or "보통 날 (중앙값)"
+                                format_func=router.speed_label) or "보통 날 (중앙값)"
     arrive = t0 + rides[road] * 60
     trams = w.stop_departures(r.tram_stop)
     # 환승역에서 실제로 탈 수 있는 차만: 그 역이 종점인 차(행선지 = 환승역)는 내리는 차라 뺌
@@ -240,7 +239,7 @@ def _drt(stop_id, t0):
     section("탈 수 있는 트램", f"{w.hhmm(t0)} 승차 → {r.destination_name} {w.hhmm(arrive)} 도착")
     trams = trams.assign(기다림=((trams["dep"] - arrive) / 60).round(1))
     table(trams[["출발", "행선지", "기다림"]].rename(columns={"기다림": "기다림(분)"}), fmt={"기다림(분)": ".1f"})
-    note("정류장 좌표는 캡스톤 노선 설계의 후보 위치(현장 확인 필요)입니다.")
+    note("정류장 위치는 설계 후보지(현장 확인 전)")
 
 
 def _bus(stop_id, name, t0):
@@ -256,7 +255,7 @@ def _apt(name):
     try:
         a = w.load_access()["apartments"]
     except w.MissingData:
-        st.caption("접근성 자료가 없습니다.")
+        st.caption("접근성 자료 없음")
         return
     r = a[a["단지명"] == name].iloc[0]
     header(f"단지 · {name}", f"{int(r.세대수):,}세대" if pd.notna(r.세대수) else None)
@@ -264,7 +263,7 @@ def _apt(name):
     rows = [dict(구분=k, 정류장=r[f"{k}_가장가까운"], 거리=f"{r[f'{k}_보행m']:.0f} m", 시간=f"{r[f'{k}_보행분']:.1f}분")
             for k in ("트램역", "DRT정류장", "버스정류장") if f"{k}_보행m" in r and pd.notna(r[f"{k}_보행m"])]
     table(pd.DataFrame(rows))
-    note("보행 1.2 m/s 가정. 단지 좌표는 OpenStreetMap 매칭값(일부 현장 검증 필요).")
+    note("보행 1.2m/s 가정, 단지 좌표는 OpenStreetMap 매칭값(일부 현장 확인 필요)")
 
 
 def _route(rid, name):
@@ -276,7 +275,7 @@ def _route(rid, name):
         section("정류장 순서", "차내시간은 혼잡 미반영 값")
         table(g[["stop_name", "ride_min"]].rename(columns={"stop_name": "정류장", "ride_min": "환승역까지(분)"}),
               fmt={"환승역까지(분)": ".1f"})
-        note("정류장 좌표는 캡스톤 노선 설계의 후보 위치(현장 확인 필요)입니다.")
+        note("정류장 위치는 설계 후보지(현장 확인 전)")
         return
     rs = w.route_summary().set_index("route_id")
     r = rs.loc[rid]

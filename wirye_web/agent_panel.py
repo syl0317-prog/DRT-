@@ -15,18 +15,12 @@ TOOL_LABEL = {"list_places": "장소 목록 조회", "compare_trip": "경로 비
               "batch_compare": "전체 출발지 비교",
               "simulate_drt": "DRT 시뮬레이션 30회", "search_drt": "목표에 맞는 운영 조건 탐색"}
 SUGGESTIONS = {
-    ":blue[:material/train:] 혼잡 1.5면 역사공원역 환승?":
+    "혼잡 1.5면 역사공원역 환승?":
         "평일 오전 8시, 혼잡 가중치가 1.5로 높아지면 위례역사공원역 트램 환승에 차질이 생기나? 생기면 DRT 출발시간을 어떻게 조정해야 해?",
-    ":green[:material/route:] 테라스위례→복정역 버스 vs DRT":
-        "출근 시간 7시 30분에 e편한세상 테라스위례에서 복정역까지 지금 대중교통이랑 DRT+트램 중 어느 쪽이 빨라?",
-    ":orange[:material/timer:] 혼잡한 날 여유 몇 분이면 환승 90%?":
+    "혼잡한 날 여유 몇 분이면 환승 90%?":
         "출근 시간에 도로가 느린 날, 환승 여유를 3분·5분·7분으로 바꿔 시뮬레이션하면 트램 환승 성공률이 90%를 넘는 건 몇 분부터야?",
-    ":orange[:material/directions_bus:] 퇴근 수요 늘면 차량 몇 대?":
+    "퇴근 수요 늘면 차량 몇 대?":
         "퇴근 시간 공개 추정 DRT 이용률이 0.004에서 0.006으로 오르면, 환승 성공률 90%와 평균 대기 10분을 만족하려면 어떻게 배정해야 해?",
-    ":violet[:material/directions_walk:] 트램역에서 가장 먼 곳은?":
-        "트램역까지 걸어가기 가장 불편한 행정동과 단지는 어디야?",
-    ":red[:material/play_circle:] 막히는 날 운영 개선안":
-        "출근 시간에 도로가 느린 날이면 트램 환승이 얼마나 실패해? 차량 대수나 시간표 작성 시 가정한 속도를 바꾸면 얼마나 나아지는지 시뮬레이션으로 비교해서 개선안을 줘.",
 }
 
 
@@ -52,7 +46,7 @@ def _trace(trace):
 @st.fragment
 def render(height: int = 640):
     cfg = agent.settings()
-    common.header("AI 에이전트", "웹의 분석 결과를 도구로 조회해 답합니다. 숫자는 계산 결과에서만 가져옵니다.")
+    common.header("AI 에이전트", "웹 분석 결과를 조회해 답변 · 수치는 계산값만 사용")
     if not cfg["ready"]:
         st.warning("프로젝트 .env에서 AGENT_PROVIDER와 선택한 공급자의 API 설정을 확인하세요.", icon=":material/key:")
         return
@@ -77,7 +71,7 @@ def render(height: int = 640):
     prompt = st.chat_input("예: 8시 혼잡 1.5면 역사공원역 환승 괜찮아?", key="ag_input")
     if not msgs and not prompt:
         with box:
-            picked = st.pills("이렇게 물어보세요", list(SUGGESTIONS), key="ag_suggest")
+            picked = st.pills("예시 질문", list(SUGGESTIONS), key="ag_suggest")
         if picked:
             prompt = SUGGESTIONS[picked]
 
@@ -91,7 +85,7 @@ def render(height: int = 640):
                 with st.status(":shimmer[도구를 고르고 계산하는 중]", type="compact") as status:
                     def on_event(kind, data):
                         if kind == "call":
-                            st.write(f":material/build: {TOOL_LABEL.get(data['name'], data['name'])}")
+                            st.write(f"· {TOOL_LABEL.get(data['name'], data['name'])}")
                     try:
                         answer, trace = agent.chat([dict(role=m["role"], content=m["content"]) for m in msgs],
                                                    on_event=on_event, context=ctx)
