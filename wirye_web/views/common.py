@@ -266,7 +266,9 @@ def on_search():
     kind, oid, lat, lon, name = search_index()[label]
     st.session_state.net_selected = (lat, lon, kind, oid, name)
     st.session_state.map_focus = (round(lat, 6), round(lon, 6), 15 if kind == "route" else 17)
-    st.session_state.mode = next(k for k in st.session_state.get("_mode_keys", []) if k.endswith("교통망"))
+    mode, sub_key, sub = st.session_state["_net_mode"]
+    st.session_state.mode = mode
+    st.session_state[sub_key] = sub
 
 
 def search_box():

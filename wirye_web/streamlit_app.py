@@ -33,7 +33,7 @@ iframe[title="streamlit_folium.st_folium"]{height:calc(100vh - var(--wy-top)) !i
 .st-key-right_col{background:#fff;border:1px solid #D3D8DE;padding:6px 10px 6px 10px;height:calc(100vh - var(--wy-top)) !important;
   flex:0 0 auto !important;overflow:hidden}
 .st-key-right_col > div:has(> .st-key-side_panel),.st-key-side_panel{flex:1 1 0 !important;min-height:0 !important;height:auto !important}
-div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:calc(100vh - var(--wy-top) - 310px) !important}
+div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:calc(100vh - var(--wy-top) - 340px) !important}
 /* 카드·그림자 제거, 각진 지표 */
 [data-testid="stMetric"]{background:#F5F6F8;padding:5px 8px !important;border-radius:0 !important;box-shadow:none !important}
 [data-testid="stMetricLabel"] p{font-size:11.5px;color:#5b6773}
@@ -64,16 +64,15 @@ div:has(> .st-key-agent_box),.st-key-agent_box{flex:0 0 auto !important;height:c
 .wy-foot{font-size:10.5px;color:#7f8a96;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>""")
 
-MODES = {   # 첫 화면 = 맨 앞 (DRT 시뮬레이션)
-    ":material/play_circle: DRT 시뮬레이션": simulation,
-    ":material/map: 교통망": network,
-    ":material/directions_walk: 트램 접근성": access,
-    ":material/route: 경로 비교": journey,
-    ":material/speed: 도로 속도": speed,
-    ":material/groups: 통행 수요": demand,
-    ":material/credit_card: 교통카드 이용": smartcard,
-    ":material/smart_toy: AI 에이전트": None,
+# 위쪽 탭 5개. 목적이 비슷한 화면은 한 탭에 묶고, 탭 안에서 오른쪽 패널 맨 위 버튼으로 고름 (첫 화면 = 맨 앞)
+MODES = {
+    ":material/play_circle: DRT 시뮬레이션": {"DRT 시뮬레이션": simulation},
+    ":material/map: 교통망·접근성": {"교통망": network, "트램 접근성": access},
+    ":material/route: 통행시간": {"경로 비교": journey, "도로 속도": speed},
+    ":material/groups: 수요": {"생활이동 수요": demand, "교통카드 이용": smartcard},
+    ":material/smart_toy: AI 에이전트": {"AI 에이전트": None},
 }
+NET_MODE = next((m, f"sub_{i}", sub) for i, (m, subs) in enumerate(MODES.items()) for sub, v in subs.items() if v is network)
 # 모드별 자료 성격: 관측(실측·공공 통계) / 분석(관측 자료로 계산) / 추정(모형·시뮬레이션) / 가정
 KINDS = {
     network: [("관측", "GTFS 노선·정류장"), ("가정", "트램 시간표"), ("분석", "RQ1~RQ3")],
@@ -88,7 +87,8 @@ KINDS = {
 
 with st.container(horizontal=True, vertical_alignment="center", key="topbar", gap="medium"):
     st.html('<div class="wy-brand">위례 트램·DRT 교통망 운영 분석<small>Wirye Tram–DRT Network Analysis</small></div>')
-    st.session_state.setdefault("mode", next(iter(MODES)))
+    if st.session_state.get("mode") not in MODES:      # 첫 접속 또는 예전 탭 이름이 남은 세션
+        st.session_state["mode"] = next(iter(MODES))
     mode = st.segmented_control("보기", list(MODES), key="mode", label_visibility="collapsed") or next(iter(MODES))
 
 try:
@@ -97,12 +97,21 @@ except w.MissingData as exc:
     st.error(str(exc), icon=":material/error:")
     st.stop()
 
-st.session_state["_mode_keys"] = list(MODES)
+st.session_state["_net_mode"] = NET_MODE      # 검색하면 교통망 화면으로 이동 (common.on_search)
 left, right = st.columns([7, 3], gap="small")
-view = MODES[mode]
+subs = MODES[mode]
+sub_key = f"sub_{list(MODES).index(mode)}"
+if st.session_state.get(sub_key) not in subs:
+    st.session_state[sub_key] = next(iter(subs))
 with right:
     with st.container(key="right_col", border=False, gap="small"):
         common.search_box()
+        if len(subs) > 1:
+            sub = st.segmented_control("화면", list(subs), key=sub_key, label_visibility="collapsed",
+                                       width="stretch") or next(iter(subs))
+        else:
+            sub = next(iter(subs))
+        view = subs[sub]
         with st.container(horizontal=True, vertical_alignment="center", gap="small"):
             st.html(common.kind_badges(KINDS[view]))
             if view is network:

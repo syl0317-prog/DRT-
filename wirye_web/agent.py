@@ -34,7 +34,7 @@ MAX_TOOL_CALLS = 8
 MAX_EXPENSIVE_CALLS = 2
 USAGE_LOG = w.PROJECT / ".work" / "agent_api_usage.jsonl"
 USAGE_LOCK = Lock()
-SMARTCARD_NOTICE = "스마트카드 분석은 외부 전송 승인 전까지 웹의 교통카드 이용·DRT 시뮬레이션 화면에서만 확인할 수 있습니다."
+SMARTCARD_NOTICE = "스마트카드 분석은 외부 전송 승인 전까지 웹의 '수요 → 교통카드 이용'·'DRT 시뮬레이션' 화면에서만 확인할 수 있습니다."
 SMARTCARD_QUERY = re.compile(r"스마트\s*카드|교통\s*카드|smart[\s_-]*card|bus_demand", re.IGNORECASE)
 API_KEY = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}")
 STATION_ROUTES = {"위례별": ["R01"], "위례역사공원": ["R02"], "복정": ["R03", "R04"]}
@@ -48,7 +48,7 @@ SYSTEM_PROMPT = """너는 위례신도시 트램 연계 DRT 운영·계획 담�
 - 사용자가 장소를 대충 말하면 list_places 로 정확한 이름을 찾은 뒤 쓴다.
 - 시뮬레이션 수치는 기본 운행 변동 ±20%(현실) 기준. ±10%는 이상적 조건이라 환승 성공 100%에 가까운 상한값임을 밝힌다.
 - 운영 개선안을 물으면 search_drt 로 현재와 대안을 비교하고, 수치 근거와 함께 제안한다.
-- 교통카드(스마트카드) 자료는 외부 전송 금지라 수치를 받을 수 없다. 물으면 웹의 '교통카드 이용' 화면에서 보라고 안내한다.
+- 교통카드(스마트카드) 자료는 외부 전송 금지라 수치를 받을 수 없다. 물으면 웹의 '수요' 탭 → '교통카드 이용' 화면에서 보라고 안내한다.
 - 시뮬레이션 결과는 추정값이고 1회 재생이 아니라 30회 평균이라는 점을 구분해 말한다.
 - 화면과 같은 말로 답한다: '보통 날'은 '평소 속도'(시간대별 도로 속도 중앙값), '느린 날'은 '혼잡 속도'(가장 느린 15% 수준), '모형 그대로'는 '혼잡 미반영', road_day 는 '운행 당일 도로', plan_day 는 '시간표 작성 시 가정', 미수송은 '못 탄 승객', 회송은 '빈 차 복귀', 첨두는 '출퇴근 시간대'라고 부른다.
 - 답은 한국어로, 핵심 숫자 먼저, 3~6문장 또는 짧은 표로 간결하게 한다."""
@@ -174,7 +174,7 @@ def tram_access(dong: str | None = None) -> dict:
 def bus_demand(route_id: str | None = None, shift_share: float = 0.3) -> dict:
     """교통카드(스마트카드) 수요는 외부 공유 금지 자료라 LLM(외부 API)으로 값을 보내지 않음."""
     return dict(차단="교통카드 이용내역은 이용 조건상 외부 전송이 금지되어 AI 에게 수치를 보내지 않습니다.",
-                안내="수요·필요 차량은 웹의 '교통카드 이용' 화면에서 직접 확인하세요. 공개 자료 기반 수요로는 simulate_drt 를 쓸 수 있습니다.")
+                안내="수요·필요 차량은 웹의 '수요' 탭 → '교통카드 이용' 화면에서 직접 확인하세요. 공개 자료 기반 수요로는 simulate_drt 를 쓸 수 있습니다.")
 
 
 def _public_params(window, road_day, plan_day, buffer_min, vehicles, usage_rate, variation, route_vehicles, informed=0.0):
