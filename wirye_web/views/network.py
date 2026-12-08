@@ -179,7 +179,7 @@ def _overview():
     if "rq2" in k:
         rows.append(("RQ2", f"통행시간 · 복정역 출근, 출발지 {k['rq2'][1]}곳 중 <em>{k['rq2'][0]}곳</em>이 DRT로 빨라짐 (최대 {k['rq2'][2]:.1f}분)"))
     if "rq3" in k:
-        rows.append(("RQ3", f"환승 여유 · 막히는 날 DRT {k['rq3'][1]}개 노선 중 <em>{k['rq3'][0]}개</em>는 기본 여유 3분으로 부족 (최대 {k['rq3'][2]:.1f}분 더 필요)"))
+        rows.append(("RQ3", f"환승 여유 · 도로 혼잡 시 DRT {k['rq3'][1]}개 노선 중 <em>{k['rq3'][0]}개</em>는 기본 여유 3분으로 부족 (최대 {k['rq3'][2]:.1f}분 더 필요)"))
     if rows:
         st.html("".join(f'<div class="wy-rq"><b class="t">{t}</b><span>{x}</span></div>' for t, x in rows))
     section("교통망 현황")
@@ -214,7 +214,7 @@ def _tram(stop_id, name, t0):
         table(pd.DataFrame([dict(방면=f"{h} 방면", 출발="  ".join(g["출발"].head(6))) for h, g in nxt.groupby("행선지")]))
     feeders = router.drt_legs().query("tram_stop == @stop_id")
     if len(feeders):
-        section("이 역으로 환승하는 DRT", "차내시간은 모형값")
+        section("이 역으로 환승하는 DRT", "차내시간은 혼잡 미반영 값")
         table(feeders[["route_id", "stop_name", "ride_min"]].rename(columns={"route_id": "노선", "stop_name": "승차 정류장", "ride_min": "차내(분)"}),
               fmt={"차내(분)": ".1f"})
     section("시간대별 출발 수")
@@ -228,8 +228,9 @@ def _drt(stop_id, t0):
     header(f"DRT {r.route_id} · {r.stop_name}", f"환승역 {r.destination_name}")
     rides = {label: r.ride_min * router.speed_factor(r.route_id, t0, label)[1] for label in router.SPEED_SCENARIOS}
     section("도로 상황별 차내시간", f"기준 {w.hhmm(t0)}")
-    table(pd.DataFrame([dict(도로상황=k, 차내시간=f"{v:.1f}분") for k, v in rides.items()]))
-    road = st.segmented_control("도로 상황", list(rides), default="보통 날 (중앙값)", key="net_drt_road") or "보통 날 (중앙값)"
+    table(pd.DataFrame([dict(도로상황=router.speed_label(k), 차내시간=f"{v:.1f}분") for k, v in rides.items()]))
+    road = st.segmented_control("도로 상황", list(rides), default="보통 날 (중앙값)", key="net_drt_road",
+                                format_func=router.speed_label, help=router.SPEED_NOTE) or "보통 날 (중앙값)"
     arrive = t0 + rides[road] * 60
     trams = w.stop_departures(r.tram_stop)
     # 환승역에서 실제로 탈 수 있는 차만: 그 역이 종점인 차(행선지 = 환승역)는 내리는 차라 뺌
@@ -272,7 +273,7 @@ def _route(rid, name):
         g = drt[drt["route_id"] == rid]
         geo = drt_geometry().get(rid, {})
         header(f"DRT {rid}", f"환승역 {g['destination_name'].iat[0]} · 도로 {geo.get('path_m', [0])[-1]:,.0f} m · 정류장 {len(g)}곳")
-        section("정류장 순서", "차내시간은 모형값")
+        section("정류장 순서", "차내시간은 혼잡 미반영 값")
         table(g[["stop_name", "ride_min"]].rename(columns={"stop_name": "정류장", "ride_min": "환승역까지(분)"}),
               fmt={"환승역까지(분)": ".1f"})
         note("정류장 좌표는 캡스톤 노선 설계의 후보 위치(현장 확인 필요)입니다.")
@@ -281,7 +282,7 @@ def _route(rid, name):
     r = rs.loc[rid]
     header(f"{r.수단} · {r.노선}", "트램 시간표는 가정값" if rid in TRAM else "GTFS 2024")
     metrics([("하루 운행", f"{int(r.하루운행)}회"), ("첫차 · 막차", f"{r.첫차} · {r.막차}"),
-             ("출근 첨두 배차", f"{r.출근첨두_배차분:.0f}분" if pd.notna(r.출근첨두_배차분) else "-"),
+             ("출근 시간대 배차 간격", f"{r.출근첨두_배차분:.0f}분" if pd.notna(r.출근첨두_배차분) else "-"),
              ("위례 안 정류장", f"{int(r.위례정류장)}곳")])
     section("정류장 순서")
     stops = w.route_stops(rid)

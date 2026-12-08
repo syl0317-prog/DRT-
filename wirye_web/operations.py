@@ -17,11 +17,11 @@ def diagnostics(result, target_success, max_wait):
         if not math.isfinite(row["환승성공률"]):
             issues.append("탑승 표본 없음")
         elif row["환승성공률"] < target_success:
-            issues.append("환승 목표 미달 · 여유/시간표 비교")
+            issues.append("환승 목표 미달 · 환승 여유·시간표 검토")
         if row["평균대기_분"] > max_wait:
-            issues.append("대기 목표 초과 · 증차 비교")
+            issues.append("대기 목표 초과 · 증차 검토")
         if row["미수송"] > 0:
-            issues.append("미수송 발생 · 증차 비교")
+            issues.append("못 탄 승객 발생 · 증차 검토")
         row["운영 진단"] = " / ".join(issues) if issues else "목표 충족"
     return rows
 

@@ -18,7 +18,8 @@ def run():
     share = s["share_outbound_by_origin_dong"]
 
     with scroll_panel():
-        header("통행 수요", "수도권 생활이동 O-D 중 위례 3개 동 출발·도착 통행. 집계 기간을 몰라 건수 대신 비중만 표시합니다.")
+        header("통행 수요", "수도권 생활이동 출발지–도착지(O-D) 자료 중 위례 3개 동에서 출발하거나 도착하는 통행. "
+               "집계 기간을 알 수 없어 건수 대신 비중만 표시합니다.")
         internal = s["share_internal_of_outbound"]
         st.html(f'<div style="border-left:4px solid #17334C;background:#f3f5f8;padding:8px 11px;margin:2px 0 6px">'
                 f'<div style="font-size:12px;color:#5b6672">위례에서 출발한 통행 중 위례 안에서 끝나는 비중</div>'
@@ -28,8 +29,8 @@ def run():
         st.markdown("\n".join([
             "- **시뮬레이션 수요의 시간대 배분**: DRT 시뮬레이션의 시간대별 승객 수 = 인구 × 통행 × 이 화면의 ‘위례에서 출발’ 시간대 비중",
             "- **방향**: 위례 출발 통행 = 단지 → DRT → 트램역 환승 방향 (시뮬레이션이 보는 방향)",
-            "- **첨두 시간대 근거**: 07–09시·17–19시를 분석 시간대로 잡은 이유"]))
-        section("첨두 비중")
+            "- **출퇴근 시간대 근거**: 07–09시·17–19시를 분석 시간대로 잡은 이유"]))
+        section("출퇴근 시간대 비중")
         metrics([("출근 07~09시 출발", f"{s['peak_share_outbound']['am_07_09']:.1%}"),
                  ("퇴근 17~19시 도착", f"{s['peak_share_inbound']['pm_17_19']:.1%}")], per_row=2)
 

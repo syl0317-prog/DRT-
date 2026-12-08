@@ -364,6 +364,20 @@ def _drt_legs(version) -> pd.DataFrame:
 
 
 SPEED_SCENARIOS = {"모형 그대로": None, "보통 날 (중앙값)": "k_보통날", "느린 날 (하위 15%)": "k_느린날"}
+# 화면 표시용 이름 (내부 값은 그대로 두고 처음 보는 사람이 알 수 있는 말로만 바꿔 보여 줌)
+SPEED_LABEL = {"모형 그대로": "혼잡 미반영", "보통 날 (중앙값)": "평소 속도", "느린 날 (하위 15%)": "혼잡 속도",
+               "보통 날": "평소 속도", "느린 날": "혼잡 속도"}
+SPEED_NOTE = ("평소 속도 = 시간대별 도로 속도의 중앙값(KTDB 2024) · 혼잡 속도 = 속도가 가장 느린 15% 수준"
+              "(VIEW-T, 07·08·17·18시만, 그 밖 시각은 평소와 같음) · 혼잡 미반영 = 도로 경로 모형(OSRM) 그대로")
+
+
+def speed_label(name: str) -> str:
+    return SPEED_LABEL.get(name, name)
+
+
+def speed_short(name: str) -> str:
+    """좁은 버튼용 짧은 이름 (평소 / 혼잡 / 혼잡 미반영)."""
+    return speed_label(name).removesuffix(" 속도")
 
 
 @st.cache_resource(show_spinner=False, max_entries=4)
@@ -381,17 +395,17 @@ def speed_factor(route_id: str, t: float, scenario: str) -> tuple[float, float, 
     """
     col = SPEED_SCENARIOS.get(scenario)
     if col is None:
-        return 1.0, 1.0, "모형 그대로"
+        return 1.0, 1.0, "혼잡 미반영"
     try:
         f = _routing_speed_factors(w.file_version(w.PROC / "route_speed" / "route_factors.csv"))
     except w.MissingData:
-        return 1.0, 1.0, "도로 속도 자료 없음 · 모형 그대로"
+        return 1.0, 1.0, "도로 속도 자료 없음 · 혼잡 미반영"
     key = (route_id, int(t // 3600))
     if key not in f.index:
-        return 1.0, 1.0, "도로 속도 시간대 밖 · 모형 그대로"
+        return 1.0, 1.0, "도로 속도 시간대 밖 · 혼잡 미반영"
     row = f.loc[key]
     real = float(row[col])
-    return float(row["k_보통날"]), real, f"도로 속도 {scenario} ×{real:.2f}"
+    return float(row["k_보통날"]), real, f"도로 {speed_label(scenario)} ×{real:.2f}"
 
 
 @st.cache_resource(show_spinner=False)

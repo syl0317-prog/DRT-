@@ -23,7 +23,7 @@ def run():
                     '공개 웹에 올리지 않았습니다. 발표에서는 원본이 있는 컴퓨터에서 직접 시연합니다.</div>')
             section("이 화면에서 보는 것")
             st.html('<div class="wy-desc">· 위례 4개 동 안 평일 버스·지하철 통행과 시간대 분포<br>'
-                    '· 정류장별 승하차 (지도)<br>· DRT 노선별 트램역행 잠재 수요와 필요 차량 대수</div>')
+                    '· 정류장별 승하차 (지도)<br>· DRT 노선별 트램역으로 가는 잠재 수요와 필요 차량 대수</div>')
             note("공개 웹의 DRT 시뮬레이션·AI 답변은 교통카드 자료 대신 격자 인구 기반 공개 추정 수요를 씁니다.")
         return []
     s, hourly, stops, drt, fleet = sc["summary"], sc["hourly"], sc["stops"], sc["drt"], sc["fleet"]
@@ -54,13 +54,14 @@ def run():
             x=alt.X("시:O", title=None), y=alt.Y("트램역행_잠재수요:Q", title="시간당 통행"),
             color=alt.Color("route_id:N", scale=alt.Scale(domain=list(DRT_HEX), range=list(DRT_HEX.values())))), height=170)
 
-        section("필요 차량", f"정원 {s['assumptions']['capacity']}인승 · 왕복 = 보통 날 차내 × 2 + 회차 {s['assumptions']['turnaround_min']:g}분")
+        section("필요 차량", f"정원 {s['assumptions']['capacity']}인승 · 왕복 = 평소 속도 차내시간 × 2 + 방향 전환 "
+                f"{s['assumptions']['turnaround_min']:g}분")
         share = st.segmented_control("DRT 전환율", sorted(fleet["전환율"].unique()), default=0.3,
                                      format_func=lambda x: f"전환율 {x:.0%}", key="sc_share", label_visibility="collapsed")
         fl = fleet[fleet["전환율"] == (share or 0.3)].drop(columns=["전환율"])
-        table(fl.rename(columns={"route_id": "노선", "첨두1시간_잠재수요": "첨두 잠재", "DRT_수요": "DRT 수요/시", "왕복_분": "왕복(분)",
+        table(fl.rename(columns={"route_id": "노선", "첨두1시간_잠재수요": "출퇴근 1시간 잠재", "DRT_수요": "DRT 수요/시", "왕복_분": "왕복(분)",
                                  "차량1대_시간당수송": "1대 수송/시", "필요차량": "필요 차량"}),
-              fmt={"첨두 잠재": ".0f", "DRT 수요/시": ".1f", "왕복(분)": ".1f", "1대 수송/시": ".0f"})
+              fmt={"출퇴근 1시간 잠재": ".0f", "DRT 수요/시": ".1f", "왕복(분)": ".1f", "1대 수송/시": ".0f"})
 
         if has_subway and s.get("subway_od_per_weekday"):
             with st.expander("위례 안 지하철 역간 이동 (평일 하루)", icon=":material/subway:"):

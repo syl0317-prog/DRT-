@@ -77,7 +77,8 @@ def run():
             c1, c2 = st.columns(2)
             t_in = c1.time_input("출발 시각", value=time(7, 30), step=300, key="jr_time")
             buffer = c2.number_input("DRT 환승 여유(분)", 1.0, 8.0, 3.0, 0.5, key="jr_buffer")
-            speed = st.segmented_control("DRT 도로 속도", list(r.SPEED_SCENARIOS), default="보통 날 (중앙값)", key="jr_speed")
+            speed = st.segmented_control("DRT 도로 속도", list(r.SPEED_SCENARIOS), default="보통 날 (중앙값)", key="jr_speed",
+                                         format_func=r.speed_label, help=r.SPEED_NOTE)
             st.form_submit_button("경로 비교", type="primary", icon=":material/route:", width="stretch")
         speed = speed or "모형 그대로"
         o = ori[ori["label"] == o_label].iloc[0]

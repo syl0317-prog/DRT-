@@ -195,7 +195,7 @@ function vehState(o, t) {
     return {s: "운행", tr, nextStop: i >= 0 ? o.r.stops[i].name : o.r.station.name, eta: i >= 0 ? tr.stopT[i] : tr.arr};
   }
   if (t < tr.arr + D.turnaround) return {s: "환승역 정차", tr};
-  return {s: "회송", tr};
+  return {s: "빈 차 복귀", tr};
 }
 function vehPopup(o) {
   const t = cur, st = vehState(o, t), load = kfAt(o.v.kf, t)[1];
@@ -256,7 +256,7 @@ $("tag2").textContent = D.scenario;
 // 노선별 결과표 (30회 평균 ± 표준편차)
 const fmt = (m, s, d, pct) => pct ? `${(m * 100).toFixed(0)}% <small>±${(s * 100).toFixed(0)}</small>` : `${m.toFixed(d)} <small>±${s.toFixed(d)}</small>`;
 $("resn").textContent = `시뮬레이션 추정 · ${D.reps}회 반복 평균 ± 표준편차`;
-$("rest").innerHTML = `<tr><th>노선</th><th>승객(명)</th><th>평균 대기(분)</th><th>트램 환승 성공</th><th>운행(회)</th><th>트램 놓친 운행</th><th>평균 재차(명)</th><th>못 탄 승객</th></tr>` +
+$("rest").innerHTML = `<tr><th>노선</th><th>승객(명)</th><th>평균 대기(분)</th><th>트램 환승 성공</th><th>운행(회)</th><th>트램 놓친 운행</th><th>차 1대 평균 탑승(명)</th><th>못 탄 승객(명)</th></tr>` +
   D.table.map(r => `<tr class="${r.total ? "total" : ""}"><td>${r.name}</td><td>${fmt(r.승객[0], r.승객[1], 1)}</td><td>${fmt(r.평균대기_분[0], r.평균대기_분[1], 1)}</td>` +
     `<td>${fmt(r.환승성공률[0], r.환승성공률[1], 0, true)}</td><td>${fmt(r.운행[0], r.운행[1], 1)}</td><td>${fmt(r.트램놓친_운행[0], r.트램놓친_운행[1], 1)}</td>` +
     `<td>${fmt(r.평균재차[0], r.평균재차[1], 1)}</td><td>${fmt(r.미수송[0], r.미수송[1], 1)}</td></tr>`).join("");
